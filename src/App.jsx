@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Search,
@@ -25,7 +25,6 @@ import {
   ScanLine,
   Languages,
   Camera,
-  SlidersHorizontal,
   Heart,
   MapPin,
   Clock3,
@@ -84,6 +83,23 @@ const fmt = (n) =>
     maximumFractionDigits: 0,
   }).format(n);
 
+const normalizeSearch = (value = "") =>
+  String(value)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase()
+    .trim();
+
+const matchesSearch = (values, query) => {
+  const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const searchableText = values
+    .filter((value) => value !== null && value !== undefined)
+    .map(normalizeSearch)
+    .join(" ");
+  return terms.every((term) => searchableText.includes(term));
+};
+
 const normalizeCategory = (value = "") => {
   const category = value.toLowerCase();
   if (category.includes("camera")) return "camera";
@@ -94,6 +110,11 @@ const normalizeCategory = (value = "") => {
   return "accessory";
 };
 
+const categoryKey = (value = "") =>
+  normalizeSearch(value)
+    .replace(/[^a-z0-9ก-๙]+/g, "-")
+    .replace(/^-|-$/g, "") || "other";
+
 const categoryVisual = {
   camera: ["📷", "#d9fbe9"],
   lens: ["◉", "#e7defc"],
@@ -103,15 +124,31 @@ const categoryVisual = {
   accessory: ["▣", "#e0e9e4"],
 };
 
+const getUserRole = (user) =>
+  user?.app_metadata?.role === "admin" ? "admin" : "user";
+
+const resolveUserRole = async (user) => {
+  if (!user) return "user";
+  if (getUserRole(user) === "admin") return "admin";
+  if (!supabase) return "user";
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+  return !error && data?.role === "admin" ? "admin" : "user";
+};
+
 const mapEquipment = (item) => {
-  const cat = normalizeCategory(item.category);
-  const [icon, color] = categoryVisual[cat];
+  const visualCategory = normalizeCategory(item.category);
+  const [icon, color] = categoryVisual[visualCategory];
   return {
     id: item.id,
     nameTh: item.name,
     nameEn: item.name,
     brand: item.brand || "BCS",
-    cat,
+    cat: categoryKey(item.category),
+    categoryLabel: item.category || "Other",
     price: Number(item.price) || 0,
     deposit: Math.max(20, Math.round((Number(item.price) || 0) * 3)),
     rating: 4.8,
@@ -131,10 +168,12 @@ export default function App() {
     [cart, setCart] = useState([]),
     [category, setCategory] = useState("all"),
     [query, setQuery] = useState(""),
+    [searchOpen, setSearchOpen] = useState(false),
     [menu, setMenu] = useState(false),
     [toast, setToast] = useState(""),
     [user, setUser] = useState(null),
     [role, setRole] = useState("user"),
+    [authLoading, setAuthLoading] = useState(isSupabaseConfigured),
     [authOpen, setAuthOpen] = useState(false),
     [authMode, setAuthMode] = useState("login"),
     [selected, setSelected] = useState(null),
@@ -142,18 +181,39 @@ export default function App() {
     [productsLoading, setProductsLoading] = useState(isSupabaseConfigured),
     [productsError, setProductsError] = useState("");
   const t = copy[lang];
+  const categoryRailRef = useRef(null);
   useEffect(() => {
     localStorage.setItem("bcs-lang", lang);
   }, [lang]);
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth
-      .getSession()
-      .then(({ data }) => setUser(data.session?.user || null));
+    let active = true;
+    supabase.auth.getUser().then(async ({ data, error }) => {
+      if (!active) return;
+      const currentUser = error ? null : data.user;
+      setUser(currentUser);
+      setRole(await resolveUserRole(currentUser));
+      setAuthLoading(false);
+    });
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_, s) => setUser(s?.user || null));
-    return () => subscription.unsubscribe();
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      const currentUser = session?.user || null;
+      setUser(currentUser);
+      setRole(getUserRole(currentUser));
+      resolveUserRole(currentUser).then((nextRole) => {
+        setRole(nextRole);
+        setAuthLoading(false);
+      });
+      if (event === "PASSWORD_RECOVERY") {
+        setAuthMode("recovery");
+        setAuthOpen(true);
+      }
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
   useEffect(() => {
     if (!supabase) return;
@@ -199,11 +259,54 @@ export default function App() {
       products.filter(
         (g) =>
           (category === "all" || g.cat === category) &&
-          (g.nameTh.toLowerCase().includes(query.toLowerCase()) ||
-            g.nameEn.toLowerCase().includes(query.toLowerCase())),
+          matchesSearch(
+            [g.nameTh, g.nameEn, g.brand, g.cat, g.tag, g.price],
+            query,
+          ),
       ),
     [products, category, query],
   );
+  const allSearchMatches = useMemo(
+    () =>
+      normalizeSearch(query)
+        ? products.filter((g) =>
+            matchesSearch(
+              [g.nameTh, g.nameEn, g.brand, g.cat, g.tag, g.price],
+              query,
+            ),
+          )
+        : [],
+    [products, query],
+  );
+  const categoryOptions = useMemo(() => {
+    const grouped = new Map();
+    products.forEach((product) => {
+      const key = product.cat || "other";
+      const fallback = cats.find((item) => item[0] === key);
+      const label =
+        product.categoryLabel ||
+        fallback?.[lang === "th" ? 1 : 2] ||
+        key.replace(/-/g, " ");
+      const current = grouped.get(key);
+      grouped.set(key, {
+        key,
+        label,
+        count: (current?.count || 0) + 1,
+        icon: product.icon,
+      });
+    });
+    return [
+      {
+        key: "all",
+        label: lang === "th" ? "ทั้งหมด" : "All equipment",
+        count: products.length,
+        icon: "✦",
+      },
+      ...Array.from(grouped.values()).sort((a, b) =>
+        a.label.localeCompare(b.label),
+      ),
+    ];
+  }, [products, lang]);
   const add = (g) => {
     setCart((c) => {
       const f = c.find((i) => i.id === g.id);
@@ -219,12 +322,44 @@ export default function App() {
     setMenu(false);
     scrollTo(0, 0);
   };
-  if (page === "admin") return <Admin lang={lang} setLang={setLang} go={go} />;
+  const signOut = async () => {
+    if (supabase) await supabase.auth.signOut();
+    setUser(null);
+    setRole("user");
+    go("home");
+  };
+  if (page === "admin") {
+    if (authLoading) return <AdminGate lang={lang} loading />;
+    if (!user || role !== "admin") {
+      return <AdminGate lang={lang} user={user} go={go} />;
+    }
+    return (
+      <Admin
+        lang={lang}
+        setLang={setLang}
+        go={go}
+        user={user}
+        onSignOut={signOut}
+      />
+    );
+  }
   if (page === "cart" || page === "checkout" || page === "success")
     return (
       <>
         <Header
-          {...{ lang, setLang, t, go, count, menu, setMenu, user, setAuthOpen }}
+          {...{
+            lang,
+            setLang,
+            t,
+            go,
+            count,
+            menu,
+            setMenu,
+            user,
+            role,
+            setAuthOpen,
+          }}
+          onSignOut={signOut}
         />
         <Checkout
           page={page}
@@ -253,7 +388,19 @@ export default function App() {
   return (
     <div>
       <Header
-        {...{ lang, setLang, t, go, count, menu, setMenu, user, setAuthOpen }}
+        {...{
+          lang,
+          setLang,
+          t,
+          go,
+          count,
+          menu,
+          setMenu,
+          user,
+          role,
+          setAuthOpen,
+        }}
+        onSignOut={signOut}
       />
       <main>
         <section className="hero">
@@ -348,9 +495,17 @@ export default function App() {
         <section className="search-wrap">
           <Search size={21} />
           <input
+            type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSearchOpen(true);
+            }}
+            onFocus={() => setSearchOpen(true)}
+            onBlur={() => setTimeout(() => setSearchOpen(false), 120)}
             placeholder={t.search}
+            aria-label={t.search}
+            autoComplete="off"
           />
           <button
             onClick={() =>
@@ -361,6 +516,51 @@ export default function App() {
           >
             {lang === "th" ? "ค้นหา" : "Search"}
           </button>
+          {searchOpen && normalizeSearch(query) && (
+            <div className="search-suggestions">
+              <div className="suggestion-head">
+                <span>
+                  {lang === "th"
+                    ? `พบ ${allSearchMatches.length} รายการ`
+                    : `${allSearchMatches.length} results`}
+                </span>
+                <small>{query}</small>
+              </div>
+              {allSearchMatches.slice(0, 7).map((g) => (
+                <button
+                  type="button"
+                  className="suggestion-item"
+                  key={g.id}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setSelected(g);
+                    setSearchOpen(false);
+                  }}
+                >
+                  <span
+                    className="suggestion-thumb"
+                    style={{ background: g.color }}
+                  >
+                    {g.imageUrl ? <img src={g.imageUrl} alt="" /> : g.icon}
+                  </span>
+                  <span className="suggestion-copy">
+                    <b>{lang === "th" ? g.nameTh : g.nameEn}</b>
+                    <small>
+                      {[g.brand, g.cat].filter(Boolean).join(" · ")}
+                    </small>
+                  </span>
+                  <strong>{fmt(g.price)}</strong>
+                </button>
+              ))}
+              {!allSearchMatches.length && (
+                <p className="suggestion-empty">
+                  {lang === "th"
+                    ? `ไม่พบอุปกรณ์ที่มี “${query}”`
+                    : `No equipment matching “${query}”`}
+                </p>
+              )}
+            </div>
+          )}
         </section>
         <section id="catalog" className="section">
           <div className="section-head">
@@ -373,17 +573,48 @@ export default function App() {
               <ArrowRight size={17} />
             </button>
           </div>
-          <div className="cat-row">
-            {cats.map((c) => (
-              <button
-                key={c[0]}
-                className={category === c[0] ? "active" : ""}
-                onClick={() => setCategory(c[0])}
-              >
-                {c[0] === "all" && <SlidersHorizontal size={16} />}{" "}
-                {lang === "th" ? c[1] : c[2]}
-              </button>
-            ))}
+          <div className="category-slider">
+            <button
+              className="category-arrow left"
+              aria-label={lang === "th" ? "เลื่อนไปทางซ้าย" : "Scroll left"}
+              onClick={() =>
+                categoryRailRef.current?.scrollBy({
+                  left: -420,
+                  behavior: "smooth",
+                })
+              }
+            >
+              ‹
+            </button>
+            <div className="cat-row" ref={categoryRailRef}>
+              {categoryOptions.map((option) => (
+                <button
+                  key={option.key}
+                  className={category === option.key ? "active" : ""}
+                  onClick={() => setCategory(option.key)}
+                >
+                  <span className="category-icon">{option.icon}</span>
+                  <span className="category-copy">
+                    <b>{option.label}</b>
+                    <small>
+                      {option.count} {lang === "th" ? "รายการ" : "items"}
+                    </small>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <button
+              className="category-arrow right"
+              aria-label={lang === "th" ? "เลื่อนไปทางขวา" : "Scroll right"}
+              onClick={() =>
+                categoryRailRef.current?.scrollBy({
+                  left: 420,
+                  behavior: "smooth",
+                })
+              }
+            >
+              ›
+            </button>
           </div>
           {productsError && (
             <div className="data-notice">
@@ -398,14 +629,14 @@ export default function App() {
                   <div className="product-skeleton" key={index} />
                 ))
               : items.map((g) => (
-              <Product
-                key={g.id}
-                g={g}
-                lang={lang}
-                t={t}
-                add={add}
-                open={() => setSelected(g)}
-              />
+                  <Product
+                    key={g.id}
+                    g={g}
+                    lang={lang}
+                    t={t}
+                    add={add}
+                    open={() => setSelected(g)}
+                  />
                 ))}
           </div>
           {!productsLoading && !items.length && (
@@ -542,7 +773,9 @@ function Header({
   menu,
   setMenu,
   user,
+  role,
   setAuthOpen,
+  onSignOut,
 }) {
   return (
     <header>
@@ -573,8 +806,17 @@ function Header({
               {x}
             </button>
           ))}
-          <button className="mobile-login" onClick={() => setAuthOpen(true)}>
-            {t.login}
+          {role === "admin" && (
+            <button className="mobile-admin" onClick={() => go("admin")}>
+              <LayoutDashboard size={17} />
+              {lang === "th" ? "หน้าแอดมิน" : "Admin dashboard"}
+            </button>
+          )}
+          <button
+            className="mobile-login"
+            onClick={() => (user ? onSignOut() : setAuthOpen(true))}
+          >
+            {user ? (lang === "th" ? "ออกจากระบบ" : "Sign out") : t.login}
           </button>
           <button
             className="mobile-language"
@@ -601,10 +843,26 @@ function Header({
             <ShoppingBag />
             {count > 0 && <i>{count}</i>}
           </button>
+          {role === "admin" && (
+            <button className="admin-nav-btn" onClick={() => go("admin")}>
+              <LayoutDashboard size={17} />
+              {lang === "th" ? "แอดมิน" : "Admin"}
+            </button>
+          )}
           <button className="login-btn" onClick={() => setAuthOpen(true)}>
             <UserRound size={17} />
             {user ? user.email?.split("@")[0] : t.login}
           </button>
+          {user && (
+            <button
+              className="icon-btn signout-btn"
+              aria-label={lang === "th" ? "ออกจากระบบ" : "Sign out"}
+              title={lang === "th" ? "ออกจากระบบ" : "Sign out"}
+              onClick={onSignOut}
+            >
+              <LogOut />
+            </button>
+          )}
           <button className="hamb" onClick={() => setMenu(!menu)}>
             {menu ? <X /> : <Menu />}
           </button>
@@ -642,7 +900,8 @@ function Product({ g, lang, t, add, open }) {
       </button>
       <div className="product-info">
         <small>
-          {cats.find((c) => c[0] === g.cat)?.[lang === "th" ? 1 : 2]}
+          {g.categoryLabel ||
+            cats.find((c) => c[0] === g.cat)?.[lang === "th" ? 1 : 2]}
         </small>
         <h3 onClick={open}>{lang === "th" ? g.nameTh : g.nameEn}</h3>
         <div className="rating-line">
@@ -655,7 +914,7 @@ function Product({ g, lang, t, add, open }) {
         </div>
         <div className="price-row">
           <div>
-              <b>{fmt(g.price)}</b>
+            <b>{fmt(g.price)}</b>
             <span> / {t.day}</span>
           </div>
           <button
@@ -682,7 +941,11 @@ function Detail({ g, lang, close, add }) {
         </button>
         <div className="detail-art" style={{ background: g.color }}>
           {g.imageUrl ? (
-            <img className="detail-equipment-image" src={g.imageUrl} alt={g.nameEn} />
+            <img
+              className="detail-equipment-image"
+              src={g.imageUrl}
+              alt={g.nameEn}
+            />
           ) : (
             <span>{g.icon}</span>
           )}
@@ -724,35 +987,110 @@ function Detail({ g, lang, close, add }) {
 }
 
 function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
-  const total = cart.reduce((s, i) => s + i.price * i.qty * i.days, 0),
+  const today = new Date().toISOString().slice(0, 10);
+  const nextDay = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const [fullName, setFullName] = useState(""),
+    [phone, setPhone] = useState(""),
+    [email, setEmail] = useState(user?.email || ""),
+    [rentDate, setRentDate] = useState(today),
+    [returnDate, setReturnDate] = useState(nextDay),
+    [submitting, setSubmitting] = useState(false),
+    [submitError, setSubmitError] = useState(""),
+    [booking, setBooking] = useState(null);
+  useEffect(() => {
+    if (user?.email) setEmail(user.email);
+  }, [user?.email]);
+  const rentalDays = Math.max(
+    1,
+    Math.round(
+      (new Date(`${returnDate}T00:00:00`) - new Date(`${rentDate}T00:00:00`)) /
+        86400000,
+    ) || 1,
+  );
+  const total = cart.reduce((s, i) => s + i.price * i.qty * rentalDays, 0),
     deposit = cart.reduce((s, i) => s + i.deposit * i.qty, 0);
+  const bookingCode = booking?.booking_ids?.length
+    ? `BCS-${booking.booking_ids.join("-")}`
+    : "BCS-PENDING";
+
+  async function submitBooking() {
+    setSubmitError("");
+    if (!user?.id || !supabase) {
+      setSubmitError(
+        lang === "th"
+          ? "กรุณาเข้าสู่ระบบด้วยบัญชีผู้ใช้จริงก่อนยืนยันการเช่า"
+          : "Sign in with a real user account before confirming the rental.",
+      );
+      return;
+    }
+    if (!fullName.trim() || !phone.trim() || !email.trim()) {
+      setSubmitError(
+        lang === "th"
+          ? "กรุณากรอกชื่อ เบอร์โทร และอีเมลให้ครบ"
+          : "Enter your name, phone number, and email.",
+      );
+      return;
+    }
+    if (returnDate < rentDate) {
+      setSubmitError(
+        lang === "th"
+          ? "วันคืนต้องไม่อยู่ก่อนวันรับอุปกรณ์"
+          : "Return date cannot be before the rental date.",
+      );
+      return;
+    }
+    setSubmitting(true);
+    const { data, error } = await supabase.rpc("create_rental_cart_booking", {
+      p_items: cart.map((item) => ({
+        equipment_id: item.id,
+        quantity: item.qty,
+      })),
+      p_customer_name: fullName.trim(),
+      p_rent_date: rentDate,
+      p_return_date: returnDate,
+      p_notes: `Phone: ${phone.trim()} | Email: ${email.trim()}`,
+    });
+    if (error) {
+      setSubmitError(
+        /not enough equipment/i.test(error.message)
+          ? lang === "th"
+            ? "อุปกรณ์บางรายการมีจำนวนไม่พอ กรุณาลดจำนวนแล้วลองใหม่"
+            : "Some equipment is no longer available in that quantity."
+          : error.message,
+      );
+    } else {
+      setBooking(data?.[0] || null);
+      setPage("success");
+    }
+    setSubmitting(false);
+  }
   if (page === "success")
     return (
       <main className="success-page">
         <div className="success-check">
           <Check />
         </div>
-        <span className="kicker">BOOKING CONFIRMED</span>
-        <h1>{lang === "th" ? "จองสำเร็จแล้ว!" : "Booking confirmed!"}</h1>
+        <span className="kicker">BOOKING RECEIVED</span>
+        <h1>{lang === "th" ? "ส่งคำขอเช่าแล้ว!" : "Booking received!"}</h1>
         <p>
           {lang === "th"
-            ? "แสดง QR Code นี้ที่จุดรับอุปกรณ์"
-            : "Show this QR code at the pickup counter"}
+            ? "รายการอยู่ในหน้าแอดมินแล้ว กรุณารอการอนุมัติก่อนรับอุปกรณ์"
+            : "The admin can now review your booking. Wait for approval before pickup."}
         </p>
         <div className="qr-card">
           <QRCodeSVG
-            value="BCS-R-20260803-A9X2"
+            value={bookingCode}
             size={190}
             bgColor="#ffffff"
             fgColor="#101b3f"
             level="H"
           />
-          <b>BCS-R-20260803-A9X2</b>
+          <b>{bookingCode}</b>
           <span>
             <Clock3 size={15} />
             {lang === "th"
-              ? "รับของวันนี้ 14:00–18:00"
-              : "Pickup today, 2–6 PM"}
+              ? `รับอุปกรณ์วันที่ ${formatDate(rentDate, lang)}`
+              : `Pickup ${formatDate(rentDate, lang)}`}
           </span>
         </div>
         <div className="pickup">
@@ -816,7 +1154,8 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
                   <label>
                     {lang === "th" ? "ชื่อ-นามสกุล" : "Full name"}
                     <input
-                      defaultValue={user ? "BCS Member" : ""}
+                      value={fullName}
+                      onChange={(event) => setFullName(event.target.value)}
                       placeholder={
                         lang === "th" ? "กรอกชื่อของคุณ" : "Your full name"
                       }
@@ -824,12 +1163,17 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
                   </label>
                   <label>
                     {lang === "th" ? "เบอร์โทรศัพท์" : "Phone"}
-                    <input placeholder="+856 20 xxxx xxxx" />
+                    <input
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                      placeholder="+856 20 xxxx xxxx"
+                    />
                   </label>
                   <label className="wide">
                     Email
                     <input
-                      defaultValue={user?.email || ""}
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
                       type="email"
                       placeholder="you@email.com"
                     />
@@ -841,6 +1185,38 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
               <div className="checkout-step">
                 <b>
                   <span>2</span>
+                  {lang === "th" ? "วันรับและวันคืน" : "Rental dates"}
+                </b>
+                <div className="form-grid rental-date-grid">
+                  <label>
+                    {lang === "th" ? "วันรับอุปกรณ์" : "Pickup date"}
+                    <input
+                      type="date"
+                      min={today}
+                      value={rentDate}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setRentDate(value);
+                        if (returnDate < value) setReturnDate(value);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    {lang === "th" ? "วันคืนอุปกรณ์" : "Return date"}
+                    <input
+                      type="date"
+                      min={rentDate}
+                      value={returnDate}
+                      onChange={(event) => setReturnDate(event.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+            {page === "checkout" && (
+              <div className="checkout-step">
+                <b>
+                  <span>3</span>
                   {lang === "th" ? "วิธีรับอุปกรณ์" : "Pickup method"}
                 </b>
                 <button className="select-card selected">
@@ -864,15 +1240,18 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
                 </div>
                 <div className="cart-main">
                   <small>
-                    {cats.find((c) => c[0] === i.cat)?.[lang === "th" ? 1 : 2]}
+                    {i.categoryLabel ||
+                      cats.find((c) => c[0] === i.cat)?.[lang === "th" ? 1 : 2]}
                   </small>
                   <h3>{lang === "th" ? i.nameTh : i.nameEn}</h3>
                   <span>
                     <CalendarDays size={14} />
-                    {lang === "th" ? "วันนี้ — พรุ่งนี้" : "Today — Tomorrow"}
+                    {formatDate(rentDate, lang)} —{" "}
+                    {formatDate(returnDate, lang)}
                   </span>
                   <div className="qty">
                     <button
+                      disabled={i.qty >= i.stock}
                       onClick={() =>
                         setCart((c) =>
                           c.map((x) =>
@@ -890,7 +1269,9 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
                       onClick={() =>
                         setCart((c) =>
                           c.map((x) =>
-                            x.id === i.id ? { ...x, qty: x.qty + 1 } : x,
+                            x.id === i.id
+                              ? { ...x, qty: Math.min(x.stock, x.qty + 1) }
+                              : x,
                           ),
                         )
                       }
@@ -917,48 +1298,60 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
             <h3>{lang === "th" ? "สรุปคำสั่งเช่า" : "Rental summary"}</h3>
             <div>
               <span>{lang === "th" ? "ค่าเช่า" : "Rental"}</span>
-                <b>{fmt(total)}</b>
+              <b>{fmt(total)}</b>
+            </div>
+            <div>
+              <span>{lang === "th" ? "ระยะเวลาเช่า" : "Rental period"}</span>
+              <b>
+                {rentalDays} {lang === "th" ? "วัน" : "days"}
+              </b>
             </div>
             <div>
               <span>
                 {lang === "th" ? "ค่ามัดจำ (คืนให้)" : "Refundable deposit"}
               </span>
-                <b>{fmt(deposit)}</b>
+              <b>{fmt(deposit)}</b>
             </div>
             <div>
               <span>{lang === "th" ? "ค่าบริการ" : "Service fee"}</span>
-                <b>{fmt(0)}</b>
+              <b>{fmt(0)}</b>
             </div>
             <hr />
             <div className="grand">
               <span>{lang === "th" ? "ยอดชำระวันนี้" : "Due today"}</span>
-                <b>{fmt(total + deposit)}</b>
+              <b>{fmt(total + deposit)}</b>
             </div>
             <small className="secure">
               <ShieldCheck />
               {lang === "th"
-                ? "ชำระเงินปลอดภัย ข้อมูลถูกเข้ารหัส"
-                : "Secure encrypted payment"}
+                ? "การจองจะถูกส่งไปยังแอดมินเพื่อตรวจสอบ"
+                : "Your booking will be sent to the admin for review"}
             </small>
+            {submitError && <div className="checkout-error">{submitError}</div>}
             <button
               className="btn primary full"
-              onClick={() => {
+              disabled={submitting}
+              onClick={async () => {
                 if (page === "cart") {
                   user ? setPage("checkout") : onLogin();
-                } else setPage("success");
+                } else await submitBooking();
               }}
             >
-              {page === "cart"
-                ? user
-                  ? lang === "th"
-                    ? "ดำเนินการต่อ"
-                    : "Continue"
+              {submitting
+                ? lang === "th"
+                  ? "กำลังบันทึกการจอง..."
+                  : "Saving booking..."
+                : page === "cart"
+                  ? user
+                    ? lang === "th"
+                      ? "ดำเนินการต่อ"
+                      : "Continue"
+                    : lang === "th"
+                      ? "เข้าสู่ระบบเพื่อเช่า"
+                      : "Sign in to rent"
                   : lang === "th"
-                    ? "เข้าสู่ระบบเพื่อเช่า"
-                    : "Sign in to rent"
-                : lang === "th"
-                  ? "ยืนยันและชำระ"
-                  : "Confirm & pay"}
+                    ? "ยืนยันการจอง"
+                    : "Confirm booking"}
               <ArrowRight size={18} />
             </button>
           </aside>
@@ -980,12 +1373,71 @@ function AuthModal({
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [loading, setLoading] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [message, setMessage] = useState("");
+  const friendlyAuthError = (authError) => {
+    const code = authError?.code || "";
+    const text = authError?.message || "";
+    if (
+      code === "invalid_credentials" ||
+      /invalid login credentials/i.test(text)
+    )
+      return lang === "th"
+        ? "อีเมลหรือรหัสผ่านไม่ถูกต้อง หากจำรหัสไม่ได้ให้กด “ลืมรหัสผ่าน”"
+        : "Incorrect email or password. Use “Forgot password” if needed.";
+    if (code === "email_not_confirmed" || /email not confirmed/i.test(text))
+      return lang === "th"
+        ? "ยังไม่ได้ยืนยันอีเมล กรุณาเปิดอีเมลยืนยันบัญชีก่อนเข้าสู่ระบบ"
+        : "Email not confirmed. Open the confirmation email before signing in.";
+    if (
+      code === "email_address_invalid" ||
+      /email address.*invalid/i.test(text)
+    )
+      return lang === "th"
+        ? "กรุณาใช้อีเมลจริง เช่น yourname@gmail.com ไม่ใช่อีเมลตัวอย่าง"
+        : "Use a real email address, such as yourname@gmail.com.";
+    return text || (lang === "th" ? "เข้าสู่ระบบไม่สำเร็จ" : "Sign in failed");
+  };
   async function submit(e) {
     e.preventDefault();
     setLoading(true);
     setError("");
-    if (isSupabaseConfigured) {
+    setMessage("");
+    if (authMode === "recovery") {
+      if (!supabase) {
+        setError(
+          lang === "th"
+            ? "ยังไม่ได้เชื่อมต่อ Supabase"
+            : "Supabase is not connected",
+        );
+        setLoading(false);
+        return;
+      }
+      const { data, error: updateError } = await supabase.auth.updateUser({
+        password,
+      });
+      if (updateError) {
+        setError(friendlyAuthError(updateError));
+      } else {
+        setUser(data.user);
+        setRole(getUserRole(data.user));
+        setAuthOpen(false);
+      }
+      setLoading(false);
+      return;
+    }
+    const isLocalAdminPreview =
+      import.meta.env.DEV &&
+      authMode === "login" &&
+      email.toLowerCase().includes("admin");
+
+    if (isLocalAdminPreview) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      setUser({ email, app_metadata: { role: "admin" } });
+      setRole("admin");
+      setAuthOpen(false);
+      go("admin");
+    } else if (isSupabaseConfigured) {
       const { data, error } =
         authMode === "login"
           ? await supabase.auth.signInWithPassword({ email, password })
@@ -994,7 +1446,7 @@ function AuthModal({
               password,
               options: { data: { full_name: email.split("@")[0] } },
             });
-      if (error) setError(error.message);
+      if (error) setError(friendlyAuthError(error));
       else {
         setUser(data.user);
         if (authMode === "signup" && !data.session) {
@@ -1004,12 +1456,7 @@ function AuthModal({
               : "Check your email to confirm your account",
           );
         } else {
-          const { data: profile } = await supabase
-            .from("profiles")
-            .select("role")
-            .eq("id", data.user.id)
-            .maybeSingle();
-          const nextRole = profile?.role || "user";
+          const nextRole = await resolveUserRole(data.user);
           setRole(nextRole);
           setAuthOpen(false);
           if (nextRole === "admin") go("admin");
@@ -1026,23 +1473,69 @@ function AuthModal({
     setLoading(false);
   }
 
-  async function signInWithSocial(provider) {
-    if (!isSupabaseConfigured) {
-      setError("Supabase is not configured");
+  async function resetPassword() {
+    setError("");
+    setMessage("");
+    if (!email.trim()) {
+      setError(
+        lang === "th"
+          ? "กรอกอีเมลก่อน แล้วกดลืมรหัสผ่านอีกครั้ง"
+          : "Enter your email first, then try again.",
+      );
       return;
     }
     setLoading(true);
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+      email.trim(),
+      {
+        redirectTo: new URL(import.meta.env.BASE_URL, window.location.origin)
+          .href,
+      },
+    );
+    if (resetError) {
+      setError(friendlyAuthError(resetError));
+    } else {
+      setMessage(
+        lang === "th"
+          ? "ส่งลิงก์ตั้งรหัสผ่านใหม่แล้ว กรุณาตรวจอีเมลของคุณ"
+          : "Password reset link sent. Check your email.",
+      );
+    }
+    setLoading(false);
+  }
+
+  async function resendConfirmation() {
     setError("");
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider,
+    setMessage("");
+    if (!email.trim()) {
+      setError(
+        lang === "th"
+          ? "กรอกอีเมลก่อน แล้วกดส่งอีเมลยืนยันอีกครั้ง"
+          : "Enter your email first, then try again.",
+      );
+      return;
+    }
+    setLoading(true);
+    const { error: resendError } = await supabase.auth.resend({
+      type: "signup",
+      email: email.trim(),
       options: {
-        redirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href,
+        emailRedirectTo: new URL(
+          import.meta.env.BASE_URL,
+          window.location.origin,
+        ).href,
       },
     });
-    if (oauthError) {
-      setError(oauthError.message);
-      setLoading(false);
+    if (resendError) {
+      setError(friendlyAuthError(resendError));
+    } else {
+      setMessage(
+        lang === "th"
+          ? "ส่งอีเมลยืนยันใหม่แล้ว กรุณาตรวจกล่องจดหมาย"
+          : "Confirmation email sent. Check your inbox.",
+      );
     }
+    setLoading(false);
   }
 
   return (
@@ -1055,57 +1548,48 @@ function AuthModal({
           <Camera />
         </div>
         <h2>
-          {authMode === "login"
+          {authMode === "recovery"
             ? lang === "th"
-              ? "ยินดีต้อนรับกลับ"
-              : "Welcome back"
-            : lang === "th"
-              ? "สร้างบัญชีใหม่"
-              : "Create account"}
+              ? "ตั้งรหัสผ่านใหม่"
+              : "Set a new password"
+            : authMode === "login"
+              ? lang === "th"
+                ? "ยินดีต้อนรับกลับ"
+                : "Welcome back"
+              : lang === "th"
+                ? "สร้างบัญชีใหม่"
+                : "Create account"}
         </h2>
         <p>
-          {lang === "th"
-            ? "เข้าสู่ระบบเพื่อจองและจัดการรายการเช่า"
-            : "Sign in to book and manage your rentals"}
+          {authMode === "recovery"
+            ? lang === "th"
+              ? "กรอกรหัสผ่านใหม่อย่างน้อย 6 ตัวอักษร"
+              : "Enter a new password with at least 6 characters."
+            : lang === "th"
+              ? "เข้าสู่ระบบเพื่อจองและจัดการรายการเช่า"
+              : "Sign in to book and manage your rentals"}
         </p>
-        <div className="social-auth">
-          <button
-            type="button"
-            className="social-btn google"
-            onClick={() => signInWithSocial("google")}
-            disabled={loading}
-          >
-            <span className="social-icon">G</span>
-            {lang === "th" ? "เข้าสู่ระบบด้วย Google" : "Continue with Google"}
-          </button>
-          <button
-            type="button"
-            className="social-btn facebook"
-            onClick={() => signInWithSocial("facebook")}
-            disabled={loading}
-          >
-            <span className="social-icon">f</span>
-            {lang === "th"
-              ? "เข้าสู่ระบบด้วย Facebook"
-              : "Continue with Facebook"}
-          </button>
-        </div>
-        <div className="auth-divider">
-          <span>{lang === "th" ? "หรือใช้อีเมล" : "or use email"}</span>
-        </div>
         <form onSubmit={submit}>
+          {authMode !== "recovery" && (
+            <label>
+              Email
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@email.com"
+                required
+              />
+            </label>
+          )}
           <label>
-            Email
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@email.com"
-              required
-            />
-          </label>
-          <label>
-            {lang === "th" ? "รหัสผ่าน" : "Password"}
+            {authMode === "recovery"
+              ? lang === "th"
+                ? "รหัสผ่านใหม่"
+                : "New password"
+              : lang === "th"
+                ? "รหัสผ่าน"
+                : "Password"}
             <input
               type="password"
               value={password}
@@ -1116,54 +1600,239 @@ function AuthModal({
             />
           </label>
           {error && <div className="form-error">{error}</div>}
+          {message && <div className="form-success">{message}</div>}
           <button className="btn primary full" disabled={loading}>
             {loading
               ? "..."
-              : authMode === "login"
+              : authMode === "recovery"
                 ? lang === "th"
-                  ? "เข้าสู่ระบบ"
-                  : "Sign in"
-                : lang === "th"
-                  ? "สมัครสมาชิก"
-                  : "Create account"}
+                  ? "บันทึกรหัสผ่านใหม่"
+                  : "Save new password"
+                : authMode === "login"
+                  ? lang === "th"
+                    ? "เข้าสู่ระบบ"
+                    : "Sign in"
+                  : lang === "th"
+                    ? "สมัครสมาชิก"
+                    : "Create account"}
           </button>
         </form>
-        <div className="demo-note">
-          <b>SUPABASE AUTH</b>
-          <span>
-            {lang === "th"
-              ? "เชื่อมต่อระบบบัญชีจริงแล้ว ข้อมูลได้รับการป้องกันด้วย RLS"
-              : "Connected to live authentication with RLS protection"}
-          </span>
-        </div>
-        <button
-          className="switch-auth"
-          onClick={() => {
-            setError("");
-            setAuthMode(authMode === "login" ? "signup" : "login");
-          }}
-        >
-          {authMode === "login"
-            ? lang === "th"
-              ? "ยังไม่มีบัญชี? สมัครสมาชิก"
-              : "New here? Create account"
-            : lang === "th"
-              ? "มีบัญชีแล้ว? เข้าสู่ระบบ"
-              : "Already registered? Sign in"}
-        </button>
+        {authMode === "login" && isSupabaseConfigured && (
+          <div className="auth-help-actions">
+            <button type="button" onClick={resetPassword} disabled={loading}>
+              {lang === "th" ? "ลืมรหัสผ่าน" : "Forgot password"}
+            </button>
+            <button
+              type="button"
+              onClick={resendConfirmation}
+              disabled={loading}
+            >
+              {lang === "th" ? "ส่งอีเมลยืนยันอีกครั้ง" : "Resend confirmation"}
+            </button>
+          </div>
+        )}
+        {authMode !== "recovery" && (
+          <div className="demo-note">
+            <b>
+              {import.meta.env.DEV ? "LOCAL ADMIN PREVIEW" : "SUPABASE AUTH"}
+            </b>
+            <span>
+              {import.meta.env.DEV
+                ? lang === "th"
+                  ? "ทดสอบหน้าแอดมิน: admin@example.com / admin123"
+                  : "Test admin dashboard: admin@example.com / admin123"
+                : lang === "th"
+                  ? "เชื่อมต่อระบบบัญชีจริงแล้ว ข้อมูลได้รับการป้องกันด้วย RLS"
+                  : "Connected to live authentication with RLS protection"}
+            </span>
+          </div>
+        )}
+        {authMode !== "recovery" && (
+          <button
+            className="switch-auth"
+            onClick={() => {
+              setError("");
+              setAuthMode(authMode === "login" ? "signup" : "login");
+            }}
+          >
+            {authMode === "login"
+              ? lang === "th"
+                ? "ยังไม่มีบัญชี? สมัครสมาชิก"
+                : "New here? Create account"
+              : lang === "th"
+                ? "มีบัญชีแล้ว? เข้าสู่ระบบ"
+                : "Already registered? Sign in"}
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function Admin({ lang, setLang, go }) {
-  const [tab, setTab] = useState("dashboard");
+function AdminGate({ lang, loading = false, user, go }) {
+  return (
+    <main className="admin-gate">
+      <div className="admin-gate-card">
+        <span className="admin-gate-icon">
+          <ShieldCheck />
+        </span>
+        <span className="kicker">BCS RENTAL · ADMIN</span>
+        <h1>
+          {loading
+            ? lang === "th"
+              ? "กำลังตรวจสอบสิทธิ์..."
+              : "Checking access..."
+            : lang === "th"
+              ? "หน้านี้สำหรับผู้ดูแลระบบ"
+              : "Administrators only"}
+        </h1>
+        {!loading && (
+          <>
+            <p>
+              {user
+                ? lang === "th"
+                  ? `บัญชี ${user.email} ไม่มีสิทธิ์เข้าหน้าแอดมิน`
+                  : `${user.email} does not have administrator access.`
+                : lang === "th"
+                  ? "กรุณาเข้าสู่ระบบด้วยบัญชีผู้ดูแลจากหน้าหลัก"
+                  : "Sign in with an administrator account from the home page."}
+            </p>
+            <button className="btn primary" onClick={() => go("home")}>
+              {lang === "th" ? "กลับหน้าหลัก" : "Back home"}
+            </button>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Admin({ lang, setLang, go, user, onSignOut }) {
+  const [tab, setTab] = useState("dashboard"),
+    [adminData, setAdminData] = useState({
+      equipment: [],
+      rentals: [],
+      profiles: [],
+      customers: [],
+    }),
+    [dataLoading, setDataLoading] = useState(true),
+    [dataError, setDataError] = useState(""),
+    [rentalActionId, setRentalActionId] = useState(null);
   const labels = {
     dashboard: ["ภาพรวม", "Overview"],
     orders: ["รายการเช่า", "Rentals"],
     products: ["อุปกรณ์", "Equipment"],
-    users: ["ผู้ใช้งาน", "Users"],
+    users: ["ลูกค้า", "Customers"],
   };
+  const loadAdminData = async () => {
+    if (!supabase) {
+      setDataError(
+        lang === "th"
+          ? "ยังไม่ได้เชื่อมต่อ Supabase"
+          : "Supabase is not connected",
+      );
+      setDataLoading(false);
+      return;
+    }
+    setDataLoading(true);
+    setDataError("");
+    const [equipmentResult, rentalsResult, profilesResult, customersResult] =
+      await Promise.all([
+        supabase
+          .from("equipment")
+          .select("id,name,category,total,available,brand,price,image_url")
+          .order("id", { ascending: true }),
+        supabase
+          .from("rentals")
+          .select(
+            "id,user_id,equipment_id,status,quantity,total_price,created_at,customer_name,notes,damaged_quantity,damage_notes,damage_fee,returned_at",
+          )
+          .order("created_at", { ascending: false })
+          .limit(100),
+        supabase.from("profiles").select("*").limit(500),
+        supabase.from("customers").select("*").limit(500),
+      ]);
+    const fatalErrors = [equipmentResult.error, rentalsResult.error].filter(
+      Boolean,
+    );
+    setAdminData({
+      equipment: equipmentResult.data || [],
+      rentals: rentalsResult.data || [],
+      profiles: profilesResult.error ? [] : profilesResult.data || [],
+      customers: customersResult.error ? [] : customersResult.data || [],
+    });
+    if (fatalErrors.length) {
+      setDataError(fatalErrors.map((error) => error.message).join(" · "));
+    }
+    setDataLoading(false);
+  };
+  useEffect(() => {
+    loadAdminData();
+  }, []);
+
+  const handleRentalAction = async (rental, action, details = {}) => {
+    const rpcName = {
+      approve: "approve_rental",
+      cancel: "cancel_rental",
+      return: "return_rental",
+      damage: "mark_rental_damaged",
+    }[action];
+    setRentalActionId(rental.id);
+    setDataError("");
+    const rpcArgs =
+      action === "damage"
+        ? {
+            p_rental_id: rental.id,
+            p_damaged_quantity: Number(details.quantity),
+            p_damage_notes: details.notes,
+            p_damage_fee: Number(details.fee || 0),
+          }
+        : { p_rental_id: rental.id };
+    const { error } = await supabase.rpc(rpcName, rpcArgs);
+    if (error) {
+      setDataError(error.message);
+      setRentalActionId(null);
+      return;
+    }
+    await loadAdminData();
+    setRentalActionId(null);
+  };
+
+  const equipmentById = useMemo(
+    () => new Map(adminData.equipment.map((item) => [item.id, item])),
+    [adminData.equipment],
+  );
+  const totalUnits = adminData.equipment.reduce(
+    (sum, item) => sum + Number(item.total || 0),
+    0,
+  );
+  const availableUnits = adminData.equipment.reduce(
+    (sum, item) => sum + Number(item.available || 0),
+    0,
+  );
+  const rentedUnits = Math.max(0, totalUnits - availableUnits);
+  const damagedUnits = adminData.rentals
+    .filter((rental) => rental.status?.toLowerCase() === "damaged")
+    .reduce((sum, rental) => sum + Number(rental.damaged_quantity || 0), 0);
+  const activelyRentedUnits = Math.max(0, rentedUnits - damagedUnits);
+  const availabilityPercent = totalUnits
+    ? Math.round((availableUnits / totalUnits) * 100)
+    : 0;
+  const activeRentals = adminData.rentals.filter((rental) =>
+    ["approved", "rented"].includes(rental.status?.toLowerCase()),
+  ).length;
+  const now = new Date();
+  const monthlyRevenue = adminData.rentals
+    .filter((rental) => {
+      const createdAt = new Date(rental.created_at);
+      return (
+        createdAt.getMonth() === now.getMonth() &&
+        createdAt.getFullYear() === now.getFullYear() &&
+        rental.status?.toLowerCase() !== "cancelled"
+      );
+    })
+    .reduce((sum, rental) => sum + Number(rental.total_price || 0), 0);
+  const isPreviewAdmin = !user?.id;
   return (
     <div className="admin">
       <aside className="admin-side">
@@ -1192,7 +1861,7 @@ function Admin({ lang, setLang, go }) {
             </button>
           ))}
         </nav>
-        <button onClick={() => go("home")}>
+        <button onClick={onSignOut} title={user?.email}>
           <LogOut />
           {lang === "th" ? "ออกจากระบบ" : "Sign out"}
         </button>
@@ -1211,36 +1880,46 @@ function Admin({ lang, setLang, go }) {
             {lang.toUpperCase()}
           </button>
         </header>
+        {isPreviewAdmin && (
+          <div className="data-notice admin-notice">
+            {lang === "th"
+              ? "กำลังใช้ Local Admin Preview — แสดงข้อมูลอุปกรณ์จริงที่เป็นสาธารณะ ส่วนรายการเช่าและผู้ใช้ต้องเข้าสู่ระบบด้วยบัญชีแอดมิน Supabase จริง"
+              : "Local Admin Preview — public equipment is live; rentals and users require a real Supabase administrator session."}
+          </div>
+        )}
+        {dataError && (
+          <div className="data-notice admin-error">{dataError}</div>
+        )}
         {tab === "dashboard" && (
           <>
             <div className="stat-grid">
               {[
                 [
                   CircleDollarSign,
-                "$48,920",
+                  dataLoading ? "…" : fmt(monthlyRevenue),
                   lang === "th" ? "รายรับเดือนนี้" : "Monthly revenue",
-                  "+18%",
+                  lang === "th" ? "ข้อมูลจริง" : "Live",
                 ],
                 [
                   ClipboardList,
-                  "128",
+                  dataLoading ? "…" : adminData.rentals.length,
                   lang === "th" ? "รายการเช่าทั้งหมด" : "Total rentals",
-                  "+12%",
+                  lang === "th" ? "ข้อมูลจริง" : "Live",
                 ],
                 [
                   PackageCheck,
-                  "42",
+                  dataLoading ? "…" : activeRentals,
                   lang === "th" ? "กำลังเช่า" : "Active rentals",
-                  "+8%",
+                  lang === "th" ? "ข้อมูลจริง" : "Live",
                 ],
                 [
                   Users,
-                  "1,248",
+                  dataLoading ? "…" : adminData.customers.length,
                   lang === "th" ? "ลูกค้าทั้งหมด" : "Customers",
-                  "+24%",
+                  lang === "th" ? "ข้อมูลจริง" : "Live",
                 ],
               ].map(([I, n, l, d]) => (
-                <div className="stat">
+                <div className="stat" key={l}>
                   <span>
                     <I />
                   </span>
@@ -1260,38 +1939,54 @@ function Admin({ lang, setLang, go }) {
                   </button>
                 </div>
                 <div className="chart">
-                  {[45, 65, 52, 78, 68, 88, 72, 92, 83, 100, 78, 94].map(
-                    (h, i) => (
-                      <i style={{ height: h + "%" }} key={i} />
-                    ),
-                  )}
+                  {getLastSevenDaysRevenue(adminData.rentals).map((day) => (
+                    <i
+                      style={{ height: `${Math.max(day.percent, 3)}%` }}
+                      key={day.key}
+                      title={`${day.label}: ${fmt(day.total)}`}
+                    />
+                  ))}
                 </div>
                 <div className="chart-labels">
-                  <span>Mon</span>
-                  <span>Tue</span>
-                  <span>Wed</span>
-                  <span>Thu</span>
-                  <span>Fri</span>
-                  <span>Sat</span>
-                  <span>Sun</span>
+                  {getLastSevenDaysRevenue(adminData.rentals).map((day) => (
+                    <span key={day.key}>{day.label}</span>
+                  ))}
                 </div>
               </div>
               <div className="quick-panel">
                 <h3>{lang === "th" ? "สถานะอุปกรณ์" : "Equipment status"}</h3>
-                <div className="donut">
-                  <b>86%</b>
+                <div
+                  className="donut"
+                  style={{
+                    background: `conic-gradient(var(--mint) 0 ${availabilityPercent}%, #edf0f5 ${availabilityPercent}%)`,
+                  }}
+                >
+                  <b>{availabilityPercent}%</b>
                   <span>{lang === "th" ? "พร้อมใช้" : "available"}</span>
                 </div>
                 {[
                   [
                     "#42c98b",
                     lang === "th" ? "พร้อมให้เช่า" : "Available",
-                    "86",
+                    availableUnits,
                   ],
-                  ["#ffb11b", lang === "th" ? "กำลังเช่า" : "Rented", "24"],
-                  ["#ff6b6b", lang === "th" ? "ซ่อมบำรุง" : "Maintenance", "4"],
+                  [
+                    "#ffb11b",
+                    lang === "th" ? "กำลังเช่า" : "Rented",
+                    activelyRentedUnits,
+                  ],
+                  [
+                    "#e24959",
+                    lang === "th" ? "รอตรวจ/ซ่อม" : "Damaged",
+                    damagedUnits,
+                  ],
+                  [
+                    "#2457e6",
+                    lang === "th" ? "รุ่นอุปกรณ์" : "Equipment models",
+                    adminData.equipment.length,
+                  ],
                 ].map((x) => (
-                  <div className="legend">
+                  <div className="legend" key={x[1]}>
                     <i style={{ background: x[0] }} />
                     <span>{x[1]}</span>
                     <b>{x[2]}</b>
@@ -1301,11 +1996,23 @@ function Admin({ lang, setLang, go }) {
             </div>
           </>
         )}
-        {tab !== "dashboard" && <AdminTable tab={tab} lang={lang} />}
+        {tab !== "dashboard" && (
+          <AdminTable
+            tab={tab}
+            lang={lang}
+            data={adminData}
+            loading={dataLoading}
+            equipmentById={equipmentById}
+            onRentalAction={handleRentalAction}
+            rentalActionId={rentalActionId}
+          />
+        )}
         <div className="recent">
           <div className="panel-head">
             <h3>{lang === "th" ? "รายการล่าสุด" : "Recent rentals"}</h3>
-            <button>{lang === "th" ? "ดูทั้งหมด" : "View all"}</button>
+            <button onClick={loadAdminData} disabled={dataLoading}>
+              {dataLoading ? "…" : lang === "th" ? "รีเฟรช" : "Refresh"}
+            </button>
           </div>
           <table>
             <thead>
@@ -1319,59 +2026,426 @@ function Admin({ lang, setLang, go }) {
               </tr>
             </thead>
             <tbody>
-              {[
-              ["#R-1048", "Noy K.", "Sony A7 IV", "$180", "active"],
-              ["#R-1047", "Kham P.", "DJI Mini 4 Pro", "$142", "pending"],
-              ["#R-1046", "Mali S.", "Rode Wireless Pro", "$55", "done"],
-              ["#R-1045", "Anan V.", "Aputure 300D II", "$74", "active"],
-              ].map((r) => (
-                <tr>
-                  {r.map((x, i) => (
-                    <td>
-                      {i === 4 ? <span className={"status " + x}>{x}</span> : x}
-                    </td>
-                  ))}
+              {adminData.rentals.slice(0, 8).map((rental) => (
+                <tr key={rental.id}>
+                  <td>#{String(rental.id).slice(0, 8)}</td>
+                  <td>{rental.customer_name || "—"}</td>
+                  <td>{equipmentById.get(rental.equipment_id)?.name || "—"}</td>
+                  <td>{fmt(Number(rental.total_price || 0))}</td>
                   <td>
-                    <button>•••</button>
+                    <span
+                      className={`status ${rental.status?.toLowerCase() || ""}`}
+                    >
+                      {rental.status || "—"}
+                    </span>
                   </td>
+                  <td>{formatDate(rental.created_at, lang)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {!dataLoading && !adminData.rentals.length && (
+            <p className="admin-empty">
+              {lang === "th"
+                ? "ยังไม่มีรายการเช่าที่บัญชีนี้มีสิทธิ์ดู"
+                : "No rentals are visible to this account yet."}
+            </p>
+          )}
         </div>
       </main>
     </div>
   );
 }
-function AdminTable({ tab, lang }) {
-  const [added, setAdded] = useState(false);
+function AdminTable({
+  tab,
+  lang,
+  data,
+  loading,
+  equipmentById,
+  onRentalAction,
+  rentalActionId,
+}) {
+  const [search, setSearch] = useState(""),
+    [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const rows = data[
+    tab === "orders"
+      ? "rentals"
+      : tab === "products"
+        ? "equipment"
+        : "customers"
+  ].filter((row) => matchesSearch(Object.values(row), search));
+  const getRowLabel = (row) =>
+    tab === "products"
+      ? row.name
+      : tab === "orders"
+        ? row.customer_name || `#${row.id}`
+        : row.company_name || row.contact_name || `#${row.id}`;
   return (
     <div className="admin-placeholder">
       <div className="panel-head">
         <h3>
           {lang === "th"
-            ? `จัดการ${tab === "orders" ? "รายการเช่า" : tab === "products" ? "อุปกรณ์" : "ผู้ใช้งาน"}`
+            ? `จัดการ${tab === "orders" ? "รายการเช่า" : tab === "products" ? "อุปกรณ์" : "ลูกค้า"}`
             : `Manage ${tab}`}
         </h3>
-        <button className="btn primary" onClick={() => setAdded(true)}>
-          <Plus /> {lang === "th" ? "เพิ่มใหม่" : "Add new"}
-        </button>
+        <span className="live-badge">
+          ● {lang === "th" ? "ข้อมูลจริง" : "LIVE"}
+        </span>
       </div>
       <div className="fake-search">
         <Search />
-        <input placeholder={lang === "th" ? "ค้นหา..." : "Search..."} />
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setSuggestionsOpen(true);
+          }}
+          onFocus={() => setSuggestionsOpen(true)}
+          onBlur={() => setTimeout(() => setSuggestionsOpen(false), 120)}
+          placeholder={lang === "th" ? "ค้นหา..." : "Search..."}
+          aria-label={lang === "th" ? "ค้นหาในตาราง" : "Search table"}
+          autoComplete="off"
+        />
+        {suggestionsOpen && normalizeSearch(search) && (
+          <div className="table-search-suggestions">
+            <small>
+              {lang === "th"
+                ? `พบ ${rows.length} รายการ`
+                : `${rows.length} results`}
+            </small>
+            {rows.slice(0, 6).map((row) => (
+              <button
+                type="button"
+                key={row.id}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setSearch(getRowLabel(row));
+                  setSuggestionsOpen(false);
+                }}
+              >
+                {getRowLabel(row)}
+              </button>
+            ))}
+            {!rows.length && (
+              <span>{lang === "th" ? "ไม่พบข้อมูล" : "No matches"}</span>
+            )}
+          </div>
+        )}
       </div>
-      <p>
-        {added
-          ? lang === "th"
-            ? "เปิดโหมดเพิ่มรายการใหม่แล้ว"
-            : "New record mode opened"
-          : lang === "th"
-            ? "เลือกเมนูและดำเนินการได้จากตารางด้านล่าง"
-            : "Select and manage records from the table below."}
-      </p>
+      {loading ? (
+        <p className="admin-empty">
+          {lang === "th" ? "กำลังโหลด..." : "Loading..."}
+        </p>
+      ) : (
+        <AdminDataTable
+          tab={tab}
+          lang={lang}
+          rows={rows}
+          equipmentById={equipmentById}
+          onRentalAction={onRentalAction}
+          rentalActionId={rentalActionId}
+        />
+      )}
     </div>
   );
+}
+
+function AdminDataTable({
+  tab,
+  lang,
+  rows,
+  equipmentById,
+  onRentalAction,
+  rentalActionId,
+}) {
+  const columns =
+    tab === "products"
+      ? [
+          "ID",
+          lang === "th" ? "อุปกรณ์" : "Equipment",
+          lang === "th" ? "หมวดหมู่" : "Category",
+          lang === "th" ? "พร้อมใช้" : "Available",
+          lang === "th" ? "ทั้งหมด" : "Total",
+          lang === "th" ? "ราคา/วัน" : "Daily rate",
+        ]
+      : tab === "orders"
+        ? [
+            "ID",
+            lang === "th" ? "ลูกค้า" : "Customer",
+            lang === "th" ? "อุปกรณ์" : "Equipment",
+            lang === "th" ? "จำนวน" : "Qty",
+            lang === "th" ? "ยอดรวม" : "Total",
+            lang === "th" ? "สถานะ" : "Status",
+            lang === "th" ? "จัดการ" : "Actions",
+          ]
+        : [
+            "ID",
+            lang === "th" ? "บริษัท" : "Company",
+            lang === "th" ? "ผู้ติดต่อ" : "Contact",
+            "Email",
+            lang === "th" ? "โทรศัพท์" : "Phone",
+          ];
+  return (
+    <div className="admin-data-table">
+      <table>
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column}>{column}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              {tab === "products" ? (
+                <>
+                  <td>{row.id}</td>
+                  <td>{row.name}</td>
+                  <td>{row.category || "—"}</td>
+                  <td>{row.available ?? 0}</td>
+                  <td>{row.total ?? 0}</td>
+                  <td>{fmt(Number(row.price || 0))}</td>
+                </>
+              ) : tab === "orders" ? (
+                <>
+                  <td>#{String(row.id).slice(0, 8)}</td>
+                  <td>{row.customer_name || "—"}</td>
+                  <td>{equipmentById.get(row.equipment_id)?.name || "—"}</td>
+                  <td>{row.quantity ?? 1}</td>
+                  <td>{fmt(Number(row.total_price || 0))}</td>
+                  <td>
+                    <span
+                      className={`status ${row.status?.toLowerCase() || ""}`}
+                    >
+                      {row.status || "—"}
+                    </span>
+                  </td>
+                  <td>
+                    <RentalActions
+                      rental={row}
+                      lang={lang}
+                      loading={rentalActionId === row.id}
+                      onAction={onRentalAction}
+                    />
+                  </td>
+                </>
+              ) : (
+                <>
+                  <td>{row.id}</td>
+                  <td>{row.company_name || "—"}</td>
+                  <td>{row.contact_name || "—"}</td>
+                  <td>{row.email || "—"}</td>
+                  <td>{row.phone || "—"}</td>
+                </>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!rows.length && (
+        <p className="admin-empty">
+          {lang === "th" ? "ยังไม่มีข้อมูล" : "No data yet"}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RentalActions({ rental, lang, loading, onAction }) {
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [damageForm, setDamageForm] = useState({
+    quantity: 1,
+    notes: "",
+    fee: "",
+  });
+  const status = rental.status?.toLowerCase();
+  const actionLabel =
+    confirmAction === "approve"
+      ? lang === "th"
+        ? "ยืนยันอนุมัติ?"
+        : "Approve rental?"
+      : confirmAction === "cancel"
+        ? lang === "th"
+          ? "ยืนยันยกเลิก?"
+          : "Cancel rental?"
+        : confirmAction === "return"
+          ? lang === "th"
+            ? "ยืนยันรับคืน?"
+            : "Mark returned?"
+          : "";
+
+  if (confirmAction === "damage") {
+    const valid = damageForm.notes.trim() && Number(damageForm.quantity) > 0;
+    return (
+      <div className="damage-form">
+        <div className="damage-form-head">
+          <span>
+            <ShieldCheck />{" "}
+            {lang === "th" ? "บันทึกความเสียหาย" : "Record damage"}
+          </span>
+          <button
+            onClick={() => setConfirmAction(null)}
+            disabled={loading}
+            aria-label="Close"
+          >
+            <X />
+          </button>
+        </div>
+        <label>
+          {lang === "th" ? "จำนวนที่เสีย" : "Damaged qty"}
+          <input
+            type="number"
+            min="1"
+            max={rental.quantity}
+            value={damageForm.quantity}
+            onChange={(event) =>
+              setDamageForm({ ...damageForm, quantity: event.target.value })
+            }
+          />
+        </label>
+        <label className="damage-notes">
+          {lang === "th" ? "รายละเอียดความเสียหาย" : "Damage details"}
+          <input
+            value={damageForm.notes}
+            placeholder={
+              lang === "th" ? "เช่น เลนส์มีรอยแตก" : "e.g. cracked lens"
+            }
+            onChange={(event) =>
+              setDamageForm({ ...damageForm, notes: event.target.value })
+            }
+          />
+        </label>
+        <label>
+          {lang === "th" ? "ค่าปรับ" : "Fee"}
+          <input
+            type="number"
+            min="0"
+            value={damageForm.fee}
+            placeholder="0"
+            onChange={(event) =>
+              setDamageForm({ ...damageForm, fee: event.target.value })
+            }
+          />
+        </label>
+        <button
+          className="save-damage"
+          disabled={loading || !valid}
+          onClick={() => onAction(rental, "damage", damageForm)}
+        >
+          {loading
+            ? lang === "th"
+              ? "กำลังบันทึก…"
+              : "Saving…"
+            : lang === "th"
+              ? "ยืนยันของเสียหาย"
+              : "Confirm damage"}
+        </button>
+      </div>
+    );
+  }
+
+  if (confirmAction) {
+    return (
+      <div className={`rental-confirm ${confirmAction}`}>
+        <span>
+          {loading ? (lang === "th" ? "กำลังบันทึก…" : "Saving…") : actionLabel}
+        </span>
+        <div>
+          <button
+            className="confirm"
+            disabled={loading}
+            onClick={() => onAction(rental, confirmAction)}
+          >
+            <Check /> {lang === "th" ? "ยืนยัน" : "Confirm"}
+          </button>
+          <button
+            className="back"
+            disabled={loading}
+            onClick={() => setConfirmAction(null)}
+            aria-label={lang === "th" ? "ย้อนกลับ" : "Go back"}
+          >
+            <X />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "pending") {
+    return (
+      <div className="rental-actions">
+        <button className="approve" onClick={() => setConfirmAction("approve")}>
+          <Check /> {lang === "th" ? "อนุมัติ" : "Approve"}
+        </button>
+        <button className="cancel" onClick={() => setConfirmAction("cancel")}>
+          <X /> {lang === "th" ? "ยกเลิก" : "Cancel"}
+        </button>
+      </div>
+    );
+  }
+  if (["approved", "rented"].includes(status)) {
+    return (
+      <div className="rental-actions">
+        <button className="return" onClick={() => setConfirmAction("return")}>
+          <PackageCheck /> {lang === "th" ? "รับคืน" : "Return"}
+        </button>
+        <button className="damage" onClick={() => setConfirmAction("damage")}>
+          <ShieldCheck /> {lang === "th" ? "ของเสียหาย" : "Damaged"}
+        </button>
+      </div>
+    );
+  }
+  if (status === "damaged") {
+    return (
+      <div className="damage-summary">
+        <b>
+          {lang === "th" ? "เสีย" : "Damaged"} {rental.damaged_quantity || 0}
+          {lang === "th" ? " ชิ้น" : " unit(s)"}
+        </b>
+        <span>{rental.damage_notes || "—"}</span>
+        {Number(rental.damage_fee || 0) > 0 && (
+          <em>
+            {lang === "th" ? "ค่าปรับ " : "Fee "}
+            {fmt(Number(rental.damage_fee))}
+          </em>
+        )}
+      </div>
+    );
+  }
+  return <span className="no-action">—</span>;
+}
+
+function formatDate(value, lang) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat(lang === "th" ? "th-TH" : "en-GB", {
+    dateStyle: "medium",
+  }).format(new Date(value));
+}
+
+function getLastSevenDaysRevenue(rentals) {
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (6 - index));
+    return {
+      key: date.toISOString().slice(0, 10),
+      label: date.toLocaleDateString("en", { weekday: "short" }),
+      total: 0,
+    };
+  });
+  rentals.forEach((rental) => {
+    const key = rental.created_at?.slice(0, 10);
+    const day = days.find((item) => item.key === key);
+    if (day && rental.status?.toLowerCase() !== "cancelled")
+      day.total += Number(rental.total_price || 0);
+  });
+  const maximum = Math.max(...days.map((day) => day.total), 1);
+  return days.map((day) => ({
+    ...day,
+    percent: Math.round((day.total / maximum) * 100),
+  }));
 }
 function Footer({ lang, t }) {
   return (
