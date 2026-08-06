@@ -1173,6 +1173,217 @@ main,
   }
 }
 
+/* Mobile admin: compact content with a thumb-friendly bottom navigation. */
+@media (max-width: 760px) {
+  .admin {
+    display: block;
+    min-width: 0;
+    padding-bottom: calc(70px + env(safe-area-inset-bottom));
+  }
+  .admin-side {
+    position: fixed;
+    z-index: 100;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: calc(64px + env(safe-area-inset-bottom));
+    padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+    border-top: 1px solid #26382e;
+    background: rgba(5, 9, 7, 0.96);
+    box-shadow: 0 -12px 35px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(18px);
+  }
+  .admin-side .brand {
+    display: none;
+  }
+  .admin-side nav {
+    min-width: 0;
+    display: flex;
+    flex: 1;
+    flex-direction: row;
+    gap: 3px;
+  }
+  .admin-side nav button,
+  .admin-side > button {
+    width: 46px;
+    min-width: 42px;
+    height: 48px;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    flex: 1;
+    border-radius: 11px;
+    font-size: 0;
+  }
+  .admin-side nav button svg,
+  .admin-side > button svg {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+  }
+  .admin-side .admin-home-btn {
+    margin: 0;
+    border: 0;
+    background: transparent;
+  }
+  .admin-main {
+    width: 100%;
+    min-width: 0;
+    padding: 20px 14px 26px;
+  }
+  .admin-main > header {
+    min-height: 58px;
+    align-items: flex-start;
+  }
+  .admin-main > header small {
+    font-size: 8px;
+  }
+  .admin-main h1 {
+    margin: 3px 0 16px;
+    font-size: 24px;
+  }
+  .admin-main > header .lang {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    font-size: 0;
+  }
+  .admin-main > header .lang svg {
+    margin: 0;
+  }
+  .admin-notice,
+  .admin-error {
+    font-size: 11px;
+    line-height: 1.55;
+  }
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .stat {
+    min-width: 0;
+    min-height: 128px;
+    padding: 13px;
+  }
+  .stat > span {
+    width: 32px;
+    height: 32px;
+    margin-bottom: 11px;
+  }
+  .stat small {
+    display: block;
+    overflow: hidden;
+    font-size: 9px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .stat h2 {
+    padding-right: 0;
+    font-size: 19px;
+  }
+  .stat em {
+    right: 10px;
+    bottom: 10px;
+    font-size: 8px;
+  }
+  .admin-panels {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin: 10px 0;
+  }
+  .chart-panel,
+  .quick-panel,
+  .recent,
+  .admin-placeholder {
+    min-width: 0;
+    padding: 14px;
+    border-radius: 12px;
+  }
+  .chart {
+    height: 155px;
+    gap: 8px;
+  }
+  .recent,
+  .admin-data-table {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .recent table,
+  .admin-data-table table {
+    min-width: 640px;
+  }
+  .recent th:first-child,
+  .recent td:first-child,
+  .admin-data-table th:first-child,
+  .admin-data-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: #101713;
+  }
+  .fake-search {
+    width: 100%;
+    margin: 14px 0;
+  }
+  .fake-search input {
+    min-width: 0;
+  }
+  .panel-head {
+    gap: 10px;
+  }
+  .panel-head h3 {
+    min-width: 0;
+    font-size: 13px;
+  }
+  .live-badge {
+    flex: 0 0 auto;
+    font-size: 8px;
+  }
+  .admin-gate {
+    padding: 14px;
+  }
+  .admin-gate-card {
+    padding: 34px 20px;
+    border-radius: 17px;
+  }
+  .admin-gate-card h1 {
+    font-size: 24px;
+  }
+}
+
+@media (max-width: 360px) {
+  .admin-main {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+  .stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .stat {
+    min-height: 112px;
+  }
+  .admin-side {
+    padding-right: 4px;
+    padding-left: 4px;
+    gap: 1px;
+  }
+  .admin-side nav,
+  .admin-side nav button {
+    gap: 1px;
+  }
+}
+
 /* Responsive hero: switch to a single column before tablet widths become cramped. */
 @media (max-width: 900px) {
   .hero {
