@@ -606,7 +606,7 @@ header {
   display: none;
 }
 .cat-row button {
-  min-width: 185px;
+  min-width: 168px;
   min-height: 74px;
   flex: 0 0 auto;
   scroll-snap-align: start;
@@ -616,7 +616,7 @@ header {
   padding: 12px 15px;
   border-radius: 14px;
   display: flex;
-  gap: 11px;
+  gap: 0;
   align-items: center;
   font-weight: 600;
   font-size: 13px;
@@ -651,6 +651,9 @@ header {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.cat-row .category-copy b {
+  max-width: 138px;
 }
 .category-copy b {
   max-width: 105px;
@@ -906,6 +909,83 @@ header {
   width: 40px;
   height: 40px;
 }
+.favorites-page {
+  min-height: calc(100vh - 74px);
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 12% 4%, rgba(36, 87, 230, 0.1), transparent 26rem),
+    radial-gradient(circle at 92% 12%, rgba(66, 201, 139, 0.11), transparent 22rem),
+    linear-gradient(180deg, #f4f7ff 0, #fbfcff 420px);
+}
+.favorites-page:before,
+.favorites-page:after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(1px);
+  pointer-events: none;
+}
+.favorites-page:before {
+  width: 220px;
+  height: 220px;
+  top: 28px;
+  right: 8%;
+  border: 1px solid rgba(36, 87, 230, 0.09);
+}
+.favorites-page:after {
+  width: 90px;
+  height: 90px;
+  top: 178px;
+  right: 22%;
+  background: rgba(66, 201, 139, 0.1);
+}
+.favorites-page .section {
+  position: relative;
+  z-index: 1;
+  padding-top: 68px;
+}
+.favorites-page .section-head {
+  min-height: 150px;
+  margin-bottom: 38px;
+  padding: 28px 34px;
+  align-items: center;
+  border: 1px solid #dfe6f6;
+  border-radius: 20px;
+  background:
+    linear-gradient(110deg, rgba(232, 238, 255, 0.96), rgba(240, 250, 247, 0.9)),
+    #fff;
+  box-shadow: 0 16px 42px rgba(30, 48, 91, 0.08);
+}
+.favorites-page .section h2 {
+  color: var(--navy);
+  font-size: 38px;
+}
+.favorites-page .kicker {
+  color: var(--blue);
+}
+.favorites-page .link-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  color: var(--blue);
+  border: 1px solid #cfdafe;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.8);
+}
+.favorites-page .product {
+  border-color: rgba(196, 206, 228, 0.72);
+  box-shadow: 0 12px 32px rgba(24, 39, 78, 0.08);
+}
+.favorites-page .empty {
+  border: 1px solid #dfe5f1;
+  border-radius: 22px;
+  color: #7b8499;
+  background: rgba(255, 255, 255, 0.76);
+}
+.favorites-page .empty .btn {
+  color: var(--navy);
+  border-color: var(--line);
+}
 .modal-back {
   position: fixed;
   inset: 0;
@@ -1155,6 +1235,12 @@ header {
   display: grid;
   place-items: center;
   font-size: 40px;
+}
+.cart-thumb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
 }
 .cart-main {
   flex: 1;
