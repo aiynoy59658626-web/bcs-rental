@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Headphones,
   ArrowRight,
+  ArrowLeft,
   ChevronDown,
   Minus,
   Plus,
@@ -124,6 +125,30 @@ const categoryVisual = {
   accessory: ["▣", "#e0e9e4"],
 };
 
+const readFavoriteIds = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem("bcs-favorites") || "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+};
+
+const equipmentImages = {
+  camera:
+    "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=1000&q=85",
+  lens:
+    "https://images.unsplash.com/photo-1617005082133-548c4dd27f35?auto=format&fit=crop&w=1000&q=85",
+  drone:
+    "https://images.unsplash.com/photo-1473968512647-3e447244af8f?auto=format&fit=crop&w=1000&q=85",
+  audio:
+    "https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=1000&q=85",
+  light:
+    "https://images.unsplash.com/photo-1504509546545-e000b0a62425?auto=format&fit=crop&w=1000&q=85",
+  accessory:
+    "https://images.unsplash.com/photo-1606986628253-8c682b4b3c68?auto=format&fit=crop&w=1000&q=85",
+};
+
 const getUserRole = (user) =>
   user?.app_metadata?.role === "admin" ? "admin" : "user";
 
@@ -155,7 +180,7 @@ const mapEquipment = (item) => {
     reviews: Math.max(8, (item.id * 7) % 97),
     stock: Number(item.available) || 0,
     total: Number(item.total) || 0,
-    imageUrl: item.image_url || null,
+    imageUrl: item.image_url || equipmentImages[visualCategory],
     color,
     icon,
     tag: Number(item.available) > 0 ? "" : "Out of stock",
@@ -177,6 +202,7 @@ export default function App() {
     [authOpen, setAuthOpen] = useState(false),
     [authMode, setAuthMode] = useState("login"),
     [selected, setSelected] = useState(null),
+    [favoriteIds, setFavoriteIds] = useState(readFavoriteIds),
     [products, setProducts] = useState(gear),
     [productsLoading, setProductsLoading] = useState(isSupabaseConfigured),
     [productsError, setProductsError] = useState("");
@@ -185,6 +211,9 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("bcs-lang", lang);
   }, [lang]);
+  useEffect(() => {
+    localStorage.setItem("bcs-favorites", JSON.stringify(favoriteIds));
+  }, [favoriteIds]);
   useEffect(() => {
     if (!supabase) return;
     let active = true;
@@ -278,6 +307,15 @@ export default function App() {
         : [],
     [products, query],
   );
+  const heroProduct = useMemo(
+    () =>
+      products.find(
+        (product) =>
+          product.imageUrl &&
+          normalizeSearch(product.nameEn).includes("pyxis 6k"),
+      ) || products.find((product) => product.imageUrl) || gear[0],
+    [products],
+  );
   const categoryOptions = useMemo(() => {
     const grouped = new Map();
     products.forEach((product) => {
@@ -316,6 +354,13 @@ export default function App() {
     });
     setToast(lang === "th" ? "เพิ่มลงตะกร้าแล้ว" : "Added to cart");
   };
+  const toggleFavorite = (id) => {
+    setFavoriteIds((current) =>
+      current.includes(id)
+        ? current.filter((favoriteId) => favoriteId !== id)
+        : [...current, id],
+    );
+  };
   const count = cart.reduce((s, i) => s + i.qty, 0);
   const go = (p) => {
     setPage(p);
@@ -353,11 +398,13 @@ export default function App() {
             t,
             go,
             count,
+            favoriteCount: favoriteIds.length,
             menu,
             setMenu,
             user,
             role,
             setAuthOpen,
+            setAuthMode,
           }}
           onSignOut={signOut}
         />
@@ -385,6 +432,119 @@ export default function App() {
         )}
       </>
     );
+  if (page === "favorites") {
+    const favoriteProducts = products.filter((product) =>
+      favoriteIds.includes(product.id),
+    );
+    return (
+      <div>
+        <Header
+          {...{
+            lang,
+            setLang,
+            t,
+            go,
+            count,
+            favoriteCount: favoriteIds.length,
+            menu,
+            setMenu,
+            user,
+            role,
+            setAuthOpen,
+            setAuthMode,
+          }}
+          onSignOut={signOut}
+        />
+        <main className="favorites-page">
+          <section className="section">
+            <div className="section-head">
+              <div>
+                <span className="kicker">SAVED FOR LATER</span>
+                <h2>{lang === "th" ? "รายการโปรด" : "Favorites"}</h2>
+              </div>
+              <button className="link-btn" onClick={() => go("home")}>
+                {lang === "th" ? "ดูอุปกรณ์ทั้งหมด" : "Browse all equipment"}
+                <ArrowRight size={17} />
+              </button>
+            </div>
+            <div className="product-grid">
+              {favoriteProducts.map((g) => (
+                <Product
+                  key={g.id}
+                  g={g}
+                  lang={lang}
+                  t={t}
+                  add={add}
+                  open={() => setSelected(g)}
+                  liked
+                  toggleFavorite={() => toggleFavorite(g.id)}
+                />
+              ))}
+            </div>
+            {!favoriteProducts.length && (
+              <div className="empty">
+                <Heart />
+                <h3>
+                  {lang === "th"
+                    ? "ยังไม่มีสินค้าในรายการโปรด"
+                    : "No favorites yet"}
+                </h3>
+                <button className="btn ghost" onClick={() => go("home")}>
+                  {lang === "th" ? "เลือกดูอุปกรณ์" : "Browse equipment"}
+                </button>
+              </div>
+            )}
+          </section>
+        </main>
+        {selected && (
+          <Detail g={selected} lang={lang} close={() => setSelected(null)} add={add} />
+        )}
+        {authOpen && (
+          <AuthModal
+            {...{
+              lang,
+              setAuthOpen,
+              setUser,
+              setRole,
+              authMode,
+              setAuthMode,
+              go,
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+  if (page === "profile" && user) {
+    return (
+      <div>
+        <Header
+          {...{
+            lang,
+            setLang,
+            t,
+            go,
+            count,
+            favoriteCount: favoriteIds.length,
+            menu,
+            setMenu,
+            user,
+            role,
+            setAuthOpen,
+            setAuthMode,
+          }}
+          onSignOut={signOut}
+        />
+        <ProfilePage
+          lang={lang}
+          user={user}
+          products={products}
+          go={go}
+          onSignOut={signOut}
+        />
+      </div>
+    );
+  }
   return (
     <div>
       <Header
@@ -394,11 +554,13 @@ export default function App() {
           t,
           go,
           count,
+          favoriteCount: favoriteIds.length,
           menu,
           setMenu,
           user,
           role,
           setAuthOpen,
+          setAuthMode,
         }}
         onSignOut={signOut}
       />
@@ -457,24 +619,42 @@ export default function App() {
               </div>
             </div>
           </div>
-          <div className="hero-visual">
+          <div
+            className="hero-visual"
+            onPointerMove={(event) => {
+              if (event.pointerType === "touch") return;
+              const box = event.currentTarget.getBoundingClientRect();
+              const x = (event.clientX - box.left) / box.width - 0.5;
+              const y = (event.clientY - box.top) / box.height - 0.5;
+              event.currentTarget.style.setProperty("--camera-ry", `${x * 16}deg`);
+              event.currentTarget.style.setProperty("--camera-rx", `${y * -13}deg`);
+              event.currentTarget.style.setProperty("--glare-x", `${(x + 0.5) * 100}%`);
+              event.currentTarget.style.setProperty("--glare-y", `${(y + 0.5) * 100}%`);
+            }}
+            onPointerLeave={(event) => {
+              event.currentTarget.style.setProperty("--camera-ry", "0deg");
+              event.currentTarget.style.setProperty("--camera-rx", "0deg");
+              event.currentTarget.style.setProperty("--glare-x", "35%");
+              event.currentTarget.style.setProperty("--glare-y", "20%");
+            }}
+          >
             <div className="orb one" />
             <div className="orb two" />
-            <div className="camera-card">
-              <div className="camera-top">
-                <span>SONY</span>
-                <span className="rec">● REC</span>
+            <div className="camera-card hero-equipment-card">
+              <span className="hero-equipment-glow" />
+              <div className="hero-equipment-frame">
+                <img
+                  className="hero-equipment-image"
+                  src="/hero-assets/pyxis-hero-3d.png"
+                  alt={heroProduct.nameEn}
+                />
               </div>
-              <div className="camera-body">
-                <div className="viewfinder" />
-                <div className="lens">
-                  <div className="lens-inner">
-                    <div />
-                  </div>
-                </div>
-                <div className="grip" />
+              <div className="hero-equipment-meta">
+                <span>{heroProduct.brand || "BCS SELECT"}</span>
+                <b>{lang === "th" ? heroProduct.nameTh : heroProduct.nameEn}</b>
               </div>
-              <div className="camera-label">α 7 IV</div>
+              <span className="hero-depth-line one" />
+              <span className="hero-depth-line two" />
             </div>
             <div className="floating-card stock">
               <span className="pulse" />
@@ -593,7 +773,6 @@ export default function App() {
                   className={category === option.key ? "active" : ""}
                   onClick={() => setCategory(option.key)}
                 >
-                  <span className="category-icon">{option.icon}</span>
                   <span className="category-copy">
                     <b>{option.label}</b>
                     <small>
@@ -636,6 +815,8 @@ export default function App() {
                     t={t}
                     add={add}
                     open={() => setSelected(g)}
+                    liked={favoriteIds.includes(g.id)}
+                    toggleFavorite={() => toggleFavorite(g.id)}
                   />
                 ))}
           </div>
@@ -774,12 +955,21 @@ function Header({
   setMenu,
   user,
   role,
+  favoriteCount,
   setAuthOpen,
+  setAuthMode,
   onSignOut,
 }) {
   return (
     <header>
       <div className="nav">
+        <button
+          className="hamb"
+          aria-label={lang === "th" ? "เปิดเมนู" : "Open menu"}
+          onClick={() => setMenu(!menu)}
+        >
+          {menu ? <X /> : <Menu />}
+        </button>
         <button className="brand" onClick={() => go("home")}>
           <span className="brand-mark">
             <Camera />
@@ -814,10 +1004,26 @@ function Header({
           )}
           <button
             className="mobile-login"
-            onClick={() => (user ? onSignOut() : setAuthOpen(true))}
+            onClick={() => {
+              if (user) return onSignOut();
+              setAuthMode("login");
+              setAuthOpen(true);
+            }}
           >
             {user ? (lang === "th" ? "ออกจากระบบ" : "Sign out") : t.login}
           </button>
+          {!user && (
+            <button
+              className="mobile-signup"
+              onClick={() => {
+                setAuthMode("signup");
+                setAuthOpen(true);
+                setMenu(false);
+              }}
+            >
+              {lang === "th" ? "สมัครสมาชิก" : "Create account"}
+            </button>
+          )}
           <button
             className="mobile-language"
             onClick={() => setLang(lang === "th" ? "en" : "th")}
@@ -837,6 +1043,15 @@ function Header({
           </button>
           <button
             className="icon-btn"
+            aria-label={lang === "th" ? "รายการโปรด" : "Favorites"}
+            title={lang === "th" ? "รายการโปรด" : "Favorites"}
+            onClick={() => go("favorites")}
+          >
+            <Heart />
+            {favoriteCount > 0 && <i>{favoriteCount}</i>}
+          </button>
+          <button
+            className="icon-btn"
             aria-label={t.cart}
             onClick={() => go("cart")}
           >
@@ -849,10 +1064,37 @@ function Header({
               {lang === "th" ? "แอดมิน" : "Admin"}
             </button>
           )}
-          <button className="login-btn" onClick={() => setAuthOpen(true)}>
-            <UserRound size={17} />
-            {user ? user.email?.split("@")[0] : t.login}
-          </button>
+          {user ? (
+            <button
+              className="icon-btn profile-btn"
+              aria-label={lang === "th" ? "โปรไฟล์ของฉัน" : "My profile"}
+              title={lang === "th" ? "โปรไฟล์ของฉัน" : "My profile"}
+              onClick={() => go("profile")}
+            >
+              <UserRound />
+            </button>
+          ) : (
+            <div className="header-auth-actions">
+              <button
+                className="signin-btn"
+                onClick={() => {
+                  setAuthMode("login");
+                  setAuthOpen(true);
+                }}
+              >
+                {lang === "th" ? "เข้าสู่ระบบ" : "Sign in"}
+              </button>
+              <button
+                className="signup-btn"
+                onClick={() => {
+                  setAuthMode("signup");
+                  setAuthOpen(true);
+                }}
+              >
+                {lang === "th" ? "สมัครสมาชิก" : "Create account"}
+              </button>
+            </div>
+          )}
           {user && (
             <button
               className="icon-btn signout-btn"
@@ -863,22 +1105,152 @@ function Header({
               <LogOut />
             </button>
           )}
-          <button className="hamb" onClick={() => setMenu(!menu)}>
-            {menu ? <X /> : <Menu />}
-          </button>
         </div>
       </div>
     </header>
   );
 }
-function Product({ g, lang, t, add, open }) {
-  const [liked, setLiked] = useState(false);
+
+function ProfilePage({ lang, user, products, go, onSignOut }) {
+  const [profile, setProfile] = useState(null);
+  const [rentals, setRentals] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    async function loadProfile() {
+      if (!supabase) {
+        setLoading(false);
+        return;
+      }
+      const [profileResult, rentalsResult] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("full_name,phone,avatar_url,created_at")
+          .eq("id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("rentals")
+          .select(
+            "id,equipment_id,quantity,rent_date,return_date,total_price,status,created_at",
+          )
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(30),
+      ]);
+      if (!active) return;
+      setProfile(profileResult.data || null);
+      setRentals(rentalsResult.data || []);
+      const requestError = profileResult.error || rentalsResult.error;
+      setError(requestError?.message || "");
+      setLoading(false);
+    }
+    loadProfile();
+    return () => {
+      active = false;
+    };
+  }, [user.id]);
+
+  const displayName =
+    profile?.full_name || user.user_metadata?.full_name || user.email?.split("@")[0];
+  const activeRentals = rentals.filter((rental) =>
+    ["pending", "approved", "rented"].includes(rental.status),
+  ).length;
+  const totalSpent = rentals.reduce(
+    (sum, rental) => sum + Number(rental.total_price || 0),
+    0,
+  );
+  const memberSince = new Intl.DateTimeFormat(lang === "th" ? "th-TH" : "en-US", {
+    month: "long",
+    year: "numeric",
+  }).format(new Date(profile?.created_at || user.created_at || Date.now()));
+
+  return (
+    <main className="profile-page">
+      <section className="profile-shell">
+        <div className="profile-heading">
+          <div className="profile-avatar">
+            {profile?.avatar_url ? (
+              <img src={profile.avatar_url} alt="" />
+            ) : (
+              <UserRound />
+            )}
+          </div>
+          <div>
+            <span>{lang === "th" ? "บัญชีของฉัน" : "MY ACCOUNT"}</span>
+            <h1>{displayName}</h1>
+            <p>{user.email}</p>
+          </div>
+          <div className="profile-heading-actions">
+            <button className="profile-home" onClick={() => go("home")}>
+              <ArrowLeft />
+              {lang === "th" ? "กลับหน้าหลัก" : "Back to home"}
+            </button>
+            <button className="profile-signout" onClick={onSignOut}>
+              <LogOut />
+              {lang === "th" ? "ออกจากระบบ" : "Sign out"}
+            </button>
+          </div>
+        </div>
+
+        <div className="profile-stats">
+          <div><PackageCheck /><span>{lang === "th" ? "รายการเช่าทั้งหมด" : "Total rentals"}</span><b>{rentals.length}</b></div>
+          <div><Clock3 /><span>{lang === "th" ? "กำลังดำเนินการ" : "Active rentals"}</span><b>{activeRentals}</b></div>
+          <div><CircleDollarSign /><span>{lang === "th" ? "ยอดเช่ารวม" : "Total rental value"}</span><b>{fmt(totalSpent)}</b></div>
+        </div>
+
+        <div className="profile-grid">
+          <aside className="account-card">
+            <h2>{lang === "th" ? "ข้อมูลบัญชี" : "Account details"}</h2>
+            <dl>
+              <div><dt>{lang === "th" ? "ชื่อ" : "Name"}</dt><dd>{displayName}</dd></div>
+              <div><dt>Email</dt><dd>{user.email}</dd></div>
+              <div><dt>{lang === "th" ? "โทรศัพท์" : "Phone"}</dt><dd>{profile?.phone || "—"}</dd></div>
+              <div><dt>{lang === "th" ? "สมาชิกตั้งแต่" : "Member since"}</dt><dd>{memberSince}</dd></div>
+            </dl>
+            <div className="account-secure"><ShieldCheck />{lang === "th" ? "บัญชีนี้ยืนยันผ่าน Supabase Auth" : "Verified through Supabase Auth"}</div>
+          </aside>
+
+          <section className="rental-history">
+            <div className="rental-history-head">
+              <div><span>RENTAL HISTORY</span><h2>{lang === "th" ? "ประวัติการเช่า" : "Your rentals"}</h2></div>
+              <button onClick={() => go("home")}>{lang === "th" ? "เช่าอุปกรณ์เพิ่ม" : "Rent more gear"}<ArrowRight /></button>
+            </div>
+            {loading ? (
+              <p className="profile-state">{lang === "th" ? "กำลังโหลดข้อมูล..." : "Loading your account..."}</p>
+            ) : error ? (
+              <p className="profile-state error">{error}</p>
+            ) : rentals.length ? (
+              <div className="rental-list">
+                {rentals.map((rental) => {
+                  const equipment = products.find((item) => item.id === rental.equipment_id);
+                  return (
+                    <article key={rental.id}>
+                      <div className="rental-thumb">{equipment?.imageUrl ? <img src={equipment.imageUrl} alt="" /> : <Package />}</div>
+                      <div className="rental-info"><small>#{rental.id}</small><b>{equipment?.nameEn || (lang === "th" ? "อุปกรณ์ให้เช่า" : "Rental equipment")}</b><span><CalendarDays /> {rental.rent_date} — {rental.return_date}</span></div>
+                      <div className="rental-total"><span className={`status ${rental.status}`}>{rental.status}</span><b>{fmt(Number(rental.total_price || 0))}</b></div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="profile-state"><Package /><b>{lang === "th" ? "ยังไม่มีประวัติการเช่า" : "No rentals yet"}</b><button className="btn primary" onClick={() => go("home")}>{lang === "th" ? "เลือกดูอุปกรณ์" : "Browse equipment"}</button></div>
+            )}
+          </section>
+        </div>
+      </section>
+    </main>
+  );
+}
+function Product({ g, lang, t, add, open, liked, toggleFavorite }) {
   return (
     <article className="product">
       <button
         className="heart"
-        aria-label="favorite"
-        onClick={() => setLiked(!liked)}
+        aria-label={lang === "th" ? "เพิ่มหรือลบรายการโปรด" : "Toggle favorite"}
+        aria-pressed={liked}
+        onClick={toggleFavorite}
       >
         <Heart
           size={18}
@@ -1175,7 +1547,7 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
                       value={email}
                       onChange={(event) => setEmail(event.target.value)}
                       type="email"
-                      placeholder="you@email.com"
+                      placeholder="example@email.com"
                     />
                   </label>
                 </div>
@@ -1236,7 +1608,11 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
             {cart.map((i) => (
               <div className="cart-item" key={i.id}>
                 <div className="cart-thumb" style={{ background: i.color }}>
-                  {i.icon}
+                  {i.imageUrl ? (
+                    <img src={i.imageUrl} alt={lang === "th" ? i.nameTh : i.nameEn} />
+                  ) : (
+                    i.icon
+                  )}
                 </div>
                 <div className="cart-main">
                   <small>
@@ -1544,8 +1920,12 @@ function AuthModal({
         <button className="close" onClick={() => setAuthOpen(false)}>
           <X />
         </button>
-        <div className="auth-logo">
-          <Camera />
+        <div className="auth-brand-row">
+          <span className="auth-brand-logo" aria-hidden="true" />
+          <span className="auth-secure-badge">
+            <ShieldCheck />
+            {lang === "th" ? "เข้าสู่ระบบอย่างปลอดภัย" : "Secure sign in"}
+          </span>
         </div>
         <h2>
           {authMode === "recovery"
@@ -1577,8 +1957,9 @@ function AuthModal({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@email.com"
+                placeholder="example@email.com"
                 required
+                autoComplete="email"
               />
             </label>
           )}
@@ -1597,6 +1978,9 @@ function AuthModal({
               placeholder="••••••••"
               required
               minLength="6"
+              autoComplete={
+                authMode === "signup" ? "new-password" : "current-password"
+              }
             />
           </label>
           {error && <div className="form-error">{error}</div>}
@@ -1632,19 +2016,16 @@ function AuthModal({
           </div>
         )}
         {authMode !== "recovery" && (
-          <div className="demo-note">
-            <b>
-              {import.meta.env.DEV ? "LOCAL ADMIN PREVIEW" : "SUPABASE AUTH"}
-            </b>
-            <span>
-              {import.meta.env.DEV
-                ? lang === "th"
-                  ? "ทดสอบหน้าแอดมิน: admin@example.com / admin123"
-                  : "Test admin dashboard: admin@example.com / admin123"
-                : lang === "th"
-                  ? "เชื่อมต่อระบบบัญชีจริงแล้ว ข้อมูลได้รับการป้องกันด้วย RLS"
-                  : "Connected to live authentication with RLS protection"}
-            </span>
+          <div className="auth-trust">
+            <ShieldCheck />
+            <div>
+              <b>{lang === "th" ? "ข้อมูลบัญชีได้รับการปกป้อง" : "Your account is protected"}</b>
+              <span>
+                {lang === "th"
+                  ? "การเชื่อมต่อเข้ารหัส และ BCS Rental จะไม่ขอรหัสผ่านจากคุณทางข้อความ"
+                  : "Encrypted connection. BCS Rental will never ask for your password by message."}
+              </span>
+            </div>
           </div>
         )}
         {authMode !== "recovery" && (

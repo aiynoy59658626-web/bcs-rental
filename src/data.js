@@ -10,6 +10,8 @@ export const gear = [
     reviews: 128,
     stock: 4,
     color: "#dbeafe",
+    imageUrl:
+      "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=1000&q=85",
     icon: "📷",
     tag: "ยอดนิยม",
   },
@@ -24,6 +26,8 @@ export const gear = [
     reviews: 86,
     stock: 2,
     color: "#ede9fe",
+    imageUrl:
+      "https://images.unsplash.com/photo-1617005082133-548c4dd27f35?auto=format&fit=crop&w=1000&q=85",
     icon: "◉",
     tag: "แนะนำ",
   },
@@ -38,6 +42,8 @@ export const gear = [
     reviews: 72,
     stock: 3,
     color: "#cffafe",
+    imageUrl:
+      "https://images.unsplash.com/photo-1473968512647-3e447244af8f?auto=format&fit=crop&w=1000&q=85",
     icon: "✣",
     tag: "ใหม่",
   },
@@ -52,6 +58,8 @@ export const gear = [
     reviews: 54,
     stock: 6,
     color: "#fee2e2",
+    imageUrl:
+      "https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=1000&q=85",
     icon: "🎙️",
     tag: "",
   },
@@ -66,6 +74,8 @@ export const gear = [
     reviews: 41,
     stock: 3,
     color: "#fef3c7",
+    imageUrl:
+      "https://images.unsplash.com/photo-1504509546545-e000b0a62425?auto=format&fit=crop&w=1000&q=85",
     icon: "☀",
     tag: "",
   },
@@ -80,6 +90,8 @@ export const gear = [
     reviews: 63,
     stock: 5,
     color: "#dcfce7",
+    imageUrl:
+      "https://images.unsplash.com/photo-1606986628253-8c682b4b3c68?auto=format&fit=crop&w=1000&q=85",
     icon: "⌁",
     tag: "ยอดนิยม",
   },
@@ -94,6 +106,8 @@ export const gear = [
     reviews: 39,
     stock: 8,
     color: "#e0f2fe",
+    imageUrl:
+      "https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=1000&q=85",
     icon: "▣",
     tag: "",
   },
@@ -108,6 +122,8 @@ export const gear = [
     reviews: 35,
     stock: 2,
     color: "#f3e8ff",
+    imageUrl:
+      "https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=1000&q=85",
     icon: "▰",
     tag: "",
   },
