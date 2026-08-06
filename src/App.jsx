@@ -30,6 +30,8 @@ import {
   MapPin,
   Clock3,
   CircleDollarSign,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { gear } from "./data";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
@@ -137,8 +139,7 @@ const readFavoriteIds = () => {
 const equipmentImages = {
   camera:
     "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=1000&q=85",
-  lens:
-    "https://images.unsplash.com/photo-1617005082133-548c4dd27f35?auto=format&fit=crop&w=1000&q=85",
+  lens: "https://images.unsplash.com/photo-1617005082133-548c4dd27f35?auto=format&fit=crop&w=1000&q=85",
   drone:
     "https://images.unsplash.com/photo-1473968512647-3e447244af8f?auto=format&fit=crop&w=1000&q=85",
   audio:
@@ -313,7 +314,9 @@ export default function App() {
         (product) =>
           product.imageUrl &&
           normalizeSearch(product.nameEn).includes("pyxis 6k"),
-      ) || products.find((product) => product.imageUrl) || gear[0],
+      ) ||
+      products.find((product) => product.imageUrl) ||
+      gear[0],
     [products],
   );
   const categoryOptions = useMemo(() => {
@@ -497,7 +500,12 @@ export default function App() {
           </section>
         </main>
         {selected && (
-          <Detail g={selected} lang={lang} close={() => setSelected(null)} add={add} />
+          <Detail
+            g={selected}
+            lang={lang}
+            close={() => setSelected(null)}
+            add={add}
+          />
         )}
         {authOpen && (
           <AuthModal
@@ -626,10 +634,22 @@ export default function App() {
               const box = event.currentTarget.getBoundingClientRect();
               const x = (event.clientX - box.left) / box.width - 0.5;
               const y = (event.clientY - box.top) / box.height - 0.5;
-              event.currentTarget.style.setProperty("--camera-ry", `${x * 16}deg`);
-              event.currentTarget.style.setProperty("--camera-rx", `${y * -13}deg`);
-              event.currentTarget.style.setProperty("--glare-x", `${(x + 0.5) * 100}%`);
-              event.currentTarget.style.setProperty("--glare-y", `${(y + 0.5) * 100}%`);
+              event.currentTarget.style.setProperty(
+                "--camera-ry",
+                `${x * 16}deg`,
+              );
+              event.currentTarget.style.setProperty(
+                "--camera-rx",
+                `${y * -13}deg`,
+              );
+              event.currentTarget.style.setProperty(
+                "--glare-x",
+                `${(x + 0.5) * 100}%`,
+              );
+              event.currentTarget.style.setProperty(
+                "--glare-y",
+                `${(y + 0.5) * 100}%`,
+              );
             }}
             onPointerLeave={(event) => {
               event.currentTarget.style.setProperty("--camera-ry", "0deg");
@@ -1153,7 +1173,9 @@ function ProfilePage({ lang, user, products, go, onSignOut }) {
   }, [user.id]);
 
   const displayName =
-    profile?.full_name || user.user_metadata?.full_name || user.email?.split("@")[0];
+    profile?.full_name ||
+    user.user_metadata?.full_name ||
+    user.email?.split("@")[0];
   const activeRentals = rentals.filter((rental) =>
     ["pending", "approved", "rented"].includes(rental.status),
   ).length;
@@ -1161,10 +1183,13 @@ function ProfilePage({ lang, user, products, go, onSignOut }) {
     (sum, rental) => sum + Number(rental.total_price || 0),
     0,
   );
-  const memberSince = new Intl.DateTimeFormat(lang === "th" ? "th-TH" : "en-US", {
-    month: "long",
-    year: "numeric",
-  }).format(new Date(profile?.created_at || user.created_at || Date.now()));
+  const memberSince = new Intl.DateTimeFormat(
+    lang === "th" ? "th-TH" : "en-US",
+    {
+      month: "long",
+      year: "numeric",
+    },
+  ).format(new Date(profile?.created_at || user.created_at || Date.now()));
 
   return (
     <main className="profile-page">
@@ -1195,47 +1220,119 @@ function ProfilePage({ lang, user, products, go, onSignOut }) {
         </div>
 
         <div className="profile-stats">
-          <div><PackageCheck /><span>{lang === "th" ? "รายการเช่าทั้งหมด" : "Total rentals"}</span><b>{rentals.length}</b></div>
-          <div><Clock3 /><span>{lang === "th" ? "กำลังดำเนินการ" : "Active rentals"}</span><b>{activeRentals}</b></div>
-          <div><CircleDollarSign /><span>{lang === "th" ? "ยอดเช่ารวม" : "Total rental value"}</span><b>{fmt(totalSpent)}</b></div>
+          <div>
+            <PackageCheck />
+            <span>{lang === "th" ? "รายการเช่าทั้งหมด" : "Total rentals"}</span>
+            <b>{rentals.length}</b>
+          </div>
+          <div>
+            <Clock3 />
+            <span>{lang === "th" ? "กำลังดำเนินการ" : "Active rentals"}</span>
+            <b>{activeRentals}</b>
+          </div>
+          <div>
+            <CircleDollarSign />
+            <span>{lang === "th" ? "ยอดเช่ารวม" : "Total rental value"}</span>
+            <b>{fmt(totalSpent)}</b>
+          </div>
         </div>
 
         <div className="profile-grid">
           <aside className="account-card">
             <h2>{lang === "th" ? "ข้อมูลบัญชี" : "Account details"}</h2>
             <dl>
-              <div><dt>{lang === "th" ? "ชื่อ" : "Name"}</dt><dd>{displayName}</dd></div>
-              <div><dt>Email</dt><dd>{user.email}</dd></div>
-              <div><dt>{lang === "th" ? "โทรศัพท์" : "Phone"}</dt><dd>{profile?.phone || "—"}</dd></div>
-              <div><dt>{lang === "th" ? "สมาชิกตั้งแต่" : "Member since"}</dt><dd>{memberSince}</dd></div>
+              <div>
+                <dt>{lang === "th" ? "ชื่อ" : "Name"}</dt>
+                <dd>{displayName}</dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd>{user.email}</dd>
+              </div>
+              <div>
+                <dt>{lang === "th" ? "โทรศัพท์" : "Phone"}</dt>
+                <dd>{profile?.phone || "—"}</dd>
+              </div>
+              <div>
+                <dt>{lang === "th" ? "สมาชิกตั้งแต่" : "Member since"}</dt>
+                <dd>{memberSince}</dd>
+              </div>
             </dl>
-            <div className="account-secure"><ShieldCheck />{lang === "th" ? "บัญชีนี้ยืนยันผ่าน Supabase Auth" : "Verified through Supabase Auth"}</div>
+            <div className="account-secure">
+              <ShieldCheck />
+              {lang === "th"
+                ? "บัญชีนี้ยืนยันผ่าน Supabase Auth"
+                : "Verified through Supabase Auth"}
+            </div>
           </aside>
 
           <section className="rental-history">
             <div className="rental-history-head">
-              <div><span>RENTAL HISTORY</span><h2>{lang === "th" ? "ประวัติการเช่า" : "Your rentals"}</h2></div>
-              <button onClick={() => go("home")}>{lang === "th" ? "เช่าอุปกรณ์เพิ่ม" : "Rent more gear"}<ArrowRight /></button>
+              <div>
+                <span>RENTAL HISTORY</span>
+                <h2>{lang === "th" ? "ประวัติการเช่า" : "Your rentals"}</h2>
+              </div>
+              <button onClick={() => go("home")}>
+                {lang === "th" ? "เช่าอุปกรณ์เพิ่ม" : "Rent more gear"}
+                <ArrowRight />
+              </button>
             </div>
             {loading ? (
-              <p className="profile-state">{lang === "th" ? "กำลังโหลดข้อมูล..." : "Loading your account..."}</p>
+              <p className="profile-state">
+                {lang === "th"
+                  ? "กำลังโหลดข้อมูล..."
+                  : "Loading your account..."}
+              </p>
             ) : error ? (
               <p className="profile-state error">{error}</p>
             ) : rentals.length ? (
               <div className="rental-list">
                 {rentals.map((rental) => {
-                  const equipment = products.find((item) => item.id === rental.equipment_id);
+                  const equipment = products.find(
+                    (item) => item.id === rental.equipment_id,
+                  );
                   return (
                     <article key={rental.id}>
-                      <div className="rental-thumb">{equipment?.imageUrl ? <img src={equipment.imageUrl} alt="" /> : <Package />}</div>
-                      <div className="rental-info"><small>#{rental.id}</small><b>{equipment?.nameEn || (lang === "th" ? "อุปกรณ์ให้เช่า" : "Rental equipment")}</b><span><CalendarDays /> {rental.rent_date} — {rental.return_date}</span></div>
-                      <div className="rental-total"><span className={`status ${rental.status}`}>{rental.status}</span><b>{fmt(Number(rental.total_price || 0))}</b></div>
+                      <div className="rental-thumb">
+                        {equipment?.imageUrl ? (
+                          <img src={equipment.imageUrl} alt="" />
+                        ) : (
+                          <Package />
+                        )}
+                      </div>
+                      <div className="rental-info">
+                        <small>#{rental.id}</small>
+                        <b>
+                          {equipment?.nameEn ||
+                            (lang === "th"
+                              ? "อุปกรณ์ให้เช่า"
+                              : "Rental equipment")}
+                        </b>
+                        <span>
+                          <CalendarDays /> {rental.rent_date} —{" "}
+                          {rental.return_date}
+                        </span>
+                      </div>
+                      <div className="rental-total">
+                        <span className={`status ${rental.status}`}>
+                          {rental.status}
+                        </span>
+                        <b>{fmt(Number(rental.total_price || 0))}</b>
+                      </div>
                     </article>
                   );
                 })}
               </div>
             ) : (
-              <div className="profile-state"><Package /><b>{lang === "th" ? "ยังไม่มีประวัติการเช่า" : "No rentals yet"}</b><button className="btn primary" onClick={() => go("home")}>{lang === "th" ? "เลือกดูอุปกรณ์" : "Browse equipment"}</button></div>
+              <div className="profile-state">
+                <Package />
+                <b>
+                  {lang === "th" ? "ยังไม่มีประวัติการเช่า" : "No rentals yet"}
+                </b>
+                <button className="btn primary" onClick={() => go("home")}>
+                  {lang === "th" ? "เลือกดูอุปกรณ์" : "Browse equipment"}
+                </button>
+              </div>
             )}
           </section>
         </div>
@@ -1609,7 +1706,10 @@ function Checkout({ page, setPage, cart, setCart, lang, user, onLogin }) {
               <div className="cart-item" key={i.id}>
                 <div className="cart-thumb" style={{ background: i.color }}>
                   {i.imageUrl ? (
-                    <img src={i.imageUrl} alt={lang === "th" ? i.nameTh : i.nameEn} />
+                    <img
+                      src={i.imageUrl}
+                      alt={lang === "th" ? i.nameTh : i.nameEn}
+                    />
                   ) : (
                     i.icon
                   )}
@@ -1747,7 +1847,13 @@ function AuthModal({
   go,
 }) {
   const [email, setEmail] = useState(""),
+    [fullName, setFullName] = useState(""),
     [password, setPassword] = useState(""),
+    [confirmPassword, setConfirmPassword] = useState(""),
+    [showPassword, setShowPassword] = useState(false),
+    [showConfirmPassword, setShowConfirmPassword] = useState(false),
+    [termsAccepted, setTermsAccepted] = useState(false),
+    [legalView, setLegalView] = useState(null),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
@@ -1772,13 +1878,89 @@ function AuthModal({
       return lang === "th"
         ? "กรุณาใช้อีเมลจริง เช่น yourname@gmail.com ไม่ใช่อีเมลตัวอย่าง"
         : "Use a real email address, such as yourname@gmail.com.";
+    if (
+      code === "user_already_exists" ||
+      /already registered|already exists/i.test(text)
+    )
+      return lang === "th"
+        ? "อีเมลนี้มีบัญชีแล้ว กรุณาเข้าสู่ระบบหรือกดลืมรหัสผ่าน"
+        : "This email already has an account. Sign in or reset your password.";
+    if (code === "weak_password" || /password.*weak/i.test(text))
+      return lang === "th"
+        ? "รหัสผ่านยังไม่ปลอดภัย กรุณาใช้ตามเงื่อนไขที่แสดงด้านล่าง"
+        : "This password is too weak. Follow the requirements below.";
+    if (
+      /rate.?limit|too many requests|email rate limit/i.test(`${code} ${text}`)
+    )
+      return lang === "th"
+        ? "ส่งคำขอบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่"
+        : "Too many attempts. Please wait a moment and try again.";
+    if (/signup.*disabled/i.test(`${code} ${text}`))
+      return lang === "th"
+        ? "ระบบสมัครสมาชิกปิดชั่วคราว กรุณาติดต่อร้าน"
+        : "Sign-ups are temporarily disabled. Please contact the shop.";
+    if (/fetch|network/i.test(text))
+      return lang === "th"
+        ? "เชื่อมต่อระบบไม่ได้ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่"
+        : "Unable to connect. Check your internet and try again.";
     return text || (lang === "th" ? "เข้าสู่ระบบไม่สำเร็จ" : "Sign in failed");
   };
+  const passwordChecks = {
+    length: password.length >= 8,
+    letter: /[A-Za-z]/.test(password),
+    number: /\d/.test(password),
+  };
+  const passwordIsStrong = Object.values(passwordChecks).every(Boolean);
+  const authRedirectUrl = new URL(
+    import.meta.env.BASE_URL,
+    window.location.origin,
+  ).href;
   async function submit(e) {
     e.preventDefault();
     setLoading(true);
     setError("");
     setMessage("");
+    if (
+      (authMode === "signup" || authMode === "recovery") &&
+      !passwordIsStrong
+    ) {
+      setError(
+        lang === "th"
+          ? "รหัสผ่านต้องมีอย่างน้อย 8 ตัว และมีทั้งตัวอักษรกับตัวเลข"
+          : "Use at least 8 characters with both letters and numbers.",
+      );
+      setLoading(false);
+      return;
+    }
+    if (authMode === "signup") {
+      if (!fullName.trim()) {
+        setError(
+          lang === "th"
+            ? "กรุณากรอกชื่อที่ใช้ติดต่อ"
+            : "Enter your contact name.",
+        );
+        setLoading(false);
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError(
+          lang === "th"
+            ? "รหัสผ่านทั้งสองช่องไม่ตรงกัน"
+            : "Passwords do not match.",
+        );
+        setLoading(false);
+        return;
+      }
+      if (!termsAccepted) {
+        setError(
+          lang === "th"
+            ? "กรุณายอมรับข้อกำหนดและนโยบายความเป็นส่วนตัว"
+            : "Accept the Terms and Privacy Policy to continue.",
+        );
+        setLoading(false);
+        return;
+      }
+    }
     if (authMode === "recovery") {
       if (!supabase) {
         setError(
@@ -1818,19 +2000,24 @@ function AuthModal({
         authMode === "login"
           ? await supabase.auth.signInWithPassword({ email, password })
           : await supabase.auth.signUp({
-              email,
+              email: email.trim(),
               password,
-              options: { data: { full_name: email.split("@")[0] } },
+              options: {
+                emailRedirectTo: authRedirectUrl,
+                data: { full_name: fullName.trim() },
+              },
             });
       if (error) setError(friendlyAuthError(error));
       else {
         setUser(data.user);
         if (authMode === "signup" && !data.session) {
-          setError(
+          setMessage(
             lang === "th"
-              ? "กรุณาตรวจอีเมลเพื่อยืนยันบัญชี"
-              : "Check your email to confirm your account",
+              ? "สมัครสำเร็จแล้ว กรุณาตรวจกล่องจดหมายและกดลิงก์ยืนยันอีเมลก่อนเข้าสู่ระบบ"
+              : "Account created. Check your inbox and confirm your email before signing in.",
           );
+          setPassword("");
+          setConfirmPassword("");
         } else {
           const nextRole = await resolveUserRole(data.user);
           setRole(nextRole);
@@ -1864,8 +2051,7 @@ function AuthModal({
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(
       email.trim(),
       {
-        redirectTo: new URL(import.meta.env.BASE_URL, window.location.origin)
-          .href,
+        redirectTo: authRedirectUrl,
       },
     );
     if (resetError) {
@@ -1896,10 +2082,7 @@ function AuthModal({
       type: "signup",
       email: email.trim(),
       options: {
-        emailRedirectTo: new URL(
-          import.meta.env.BASE_URL,
-          window.location.origin,
-        ).href,
+        emailRedirectTo: authRedirectUrl,
       },
     });
     if (resendError) {
@@ -1943,13 +2126,26 @@ function AuthModal({
         <p>
           {authMode === "recovery"
             ? lang === "th"
-              ? "กรอกรหัสผ่านใหม่อย่างน้อย 6 ตัวอักษร"
-              : "Enter a new password with at least 6 characters."
+              ? "กรอกรหัสผ่านใหม่อย่างน้อย 8 ตัว โดยมีทั้งตัวอักษรและตัวเลข"
+              : "Use at least 8 characters with both letters and numbers."
             : lang === "th"
               ? "เข้าสู่ระบบเพื่อจองและจัดการรายการเช่า"
               : "Sign in to book and manage your rentals"}
         </p>
         <form onSubmit={submit}>
+          {authMode === "signup" && (
+            <label>
+              {lang === "th" ? "ชื่อสำหรับติดต่อ" : "Contact name"}
+              <input
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder={lang === "th" ? "ชื่อ-นามสกุล" : "Your full name"}
+                required
+                autoComplete="name"
+              />
+            </label>
+          )}
           {authMode !== "recovery" && (
             <label>
               Email
@@ -1971,18 +2167,103 @@ function AuthModal({
               : lang === "th"
                 ? "รหัสผ่าน"
                 : "Password"}
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-              minLength="6"
-              autoComplete={
-                authMode === "signup" ? "new-password" : "current-password"
-              }
-            />
+            <span className="auth-password-field">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
+                minLength={authMode === "login" ? 6 : 8}
+                autoComplete={
+                  authMode === "login" ? "current-password" : "new-password"
+                }
+              />
+              <button
+                type="button"
+                className="auth-password-toggle"
+                onClick={() => setShowPassword((visible) => !visible)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? <EyeOff /> : <Eye />}
+              </button>
+            </span>
           </label>
+          {(authMode === "signup" || authMode === "recovery") && (
+            <div className="auth-password-rules" aria-live="polite">
+              <span className={passwordChecks.length ? "valid" : ""}>
+                <Check />{" "}
+                {lang === "th" ? "อย่างน้อย 8 ตัว" : "At least 8 characters"}
+              </span>
+              <span className={passwordChecks.letter ? "valid" : ""}>
+                <Check /> {lang === "th" ? "มีตัวอักษร" : "Contains a letter"}
+              </span>
+              <span className={passwordChecks.number ? "valid" : ""}>
+                <Check /> {lang === "th" ? "มีตัวเลข" : "Contains a number"}
+              </span>
+            </div>
+          )}
+          {authMode === "signup" && (
+            <>
+              <label>
+                {lang === "th" ? "ยืนยันรหัสผ่าน" : "Confirm password"}
+                <span className="auth-password-field">
+                  <input
+                    type={showConfirmPassword ? "text" : "password"}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    minLength="8"
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    className="auth-password-toggle"
+                    onClick={() =>
+                      setShowConfirmPassword((visible) => !visible)
+                    }
+                    aria-label={
+                      showConfirmPassword ? "Hide password" : "Show password"
+                    }
+                  >
+                    {showConfirmPassword ? <EyeOff /> : <Eye />}
+                  </button>
+                </span>
+              </label>
+              {confirmPassword && (
+                <div
+                  className={`auth-match ${password === confirmPassword ? "valid" : "invalid"}`}
+                >
+                  {password === confirmPassword
+                    ? lang === "th"
+                      ? "รหัสผ่านตรงกัน"
+                      : "Passwords match"
+                    : lang === "th"
+                      ? "รหัสผ่านยังไม่ตรงกัน"
+                      : "Passwords do not match"}
+                </div>
+              )}
+              <label className="auth-consent">
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(e) => setTermsAccepted(e.target.checked)}
+                  required
+                />
+                <span>
+                  {lang === "th" ? "ฉันยอมรับ" : "I accept the"}{" "}
+                  <button type="button" onClick={() => setLegalView("terms")}>
+                    {lang === "th" ? "ข้อกำหนดการใช้งาน" : "Terms"}
+                  </button>{" "}
+                  {lang === "th" ? "และ" : "and"}{" "}
+                  <button type="button" onClick={() => setLegalView("privacy")}>
+                    {lang === "th" ? "นโยบายความเป็นส่วนตัว" : "Privacy Policy"}
+                  </button>
+                </span>
+              </label>
+            </>
+          )}
           {error && <div className="form-error">{error}</div>}
           {message && <div className="form-success">{message}</div>}
           <button className="btn primary full" disabled={loading}>
@@ -2001,6 +2282,46 @@ function AuthModal({
                     : "Create account"}
           </button>
         </form>
+        {legalView && (
+          <div className="auth-legal" role="dialog" aria-modal="true">
+            <button
+              className="auth-legal-close"
+              type="button"
+              onClick={() => setLegalView(null)}
+            >
+              <X />
+            </button>
+            <h3>
+              {legalView === "terms"
+                ? lang === "th"
+                  ? "ข้อกำหนดการใช้งาน"
+                  : "Terms of Use"
+                : lang === "th"
+                  ? "นโยบายความเป็นส่วนตัว"
+                  : "Privacy Policy"}
+            </h3>
+            {legalView === "terms" ? (
+              <p>
+                {lang === "th"
+                  ? "ผู้เช่าต้องให้ข้อมูลที่ถูกต้อง ใช้อุปกรณ์อย่างระมัดระวัง ส่งคืนตามกำหนด และรับผิดชอบความเสียหายตามข้อตกลงการเช่าที่แสดงก่อนยืนยันรายการ ร้านอาจยกเลิกรายการที่มีข้อมูลผิดหรือมีความเสี่ยงต่ออุปกรณ์"
+                  : "Renters must provide accurate details, handle equipment carefully, return it on time, and accept the rental terms shown before confirmation. The shop may cancel orders with incorrect details or equipment risk."}
+              </p>
+            ) : (
+              <p>
+                {lang === "th"
+                  ? "BCS Rental เก็บชื่อ อีเมล เบอร์โทร และประวัติการเช่าเท่าที่จำเป็นสำหรับบัญชี การจอง และการช่วยเหลือลูกค้า ข้อมูลเข้าสู่ระบบดูแลโดย Supabase Auth และเราไม่ขายข้อมูลส่วนตัวของคุณ"
+                  : "BCS Rental uses your name, email, phone, and rental history only for accounts, bookings, and customer support. Authentication is handled by Supabase Auth, and we do not sell your personal information."}
+              </p>
+            )}
+            <button
+              className="btn primary full"
+              type="button"
+              onClick={() => setLegalView(null)}
+            >
+              {lang === "th" ? "รับทราบ" : "Got it"}
+            </button>
+          </div>
+        )}
         {authMode === "login" && isSupabaseConfigured && (
           <div className="auth-help-actions">
             <button type="button" onClick={resetPassword} disabled={loading}>
@@ -2019,7 +2340,11 @@ function AuthModal({
           <div className="auth-trust">
             <ShieldCheck />
             <div>
-              <b>{lang === "th" ? "ข้อมูลบัญชีได้รับการปกป้อง" : "Your account is protected"}</b>
+              <b>
+                {lang === "th"
+                  ? "ข้อมูลบัญชีได้รับการปกป้อง"
+                  : "Your account is protected"}
+              </b>
               <span>
                 {lang === "th"
                   ? "การเชื่อมต่อเข้ารหัส และ BCS Rental จะไม่ขอรหัสผ่านจากคุณทางข้อความ"
