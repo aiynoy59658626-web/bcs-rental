@@ -645,7 +645,7 @@ export default function App() {
               <div className="hero-equipment-frame">
                 <img
                   className="hero-equipment-image"
-                  src="/hero-assets/pyxis-hero-3d.png"
+                  src={`${import.meta.env.BASE_URL}hero-assets/pyxis-hero-3d.png`}
                   alt={heroProduct.nameEn}
                 />
               </div>
