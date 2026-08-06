@@ -457,6 +457,17 @@ footer {
   background: #123524;
   color: #00ef82;
 }
+.admin-side .admin-home-btn {
+  margin-bottom: 6px;
+  color: #d7e5dd;
+  border: 1px solid #294035;
+  background: #101a14;
+}
+.admin-side .admin-home-btn:hover {
+  color: #00ef82;
+  border-color: #00a75b;
+  background: #12251a;
+}
 .admin-side .brand {
   width: 150px;
   height: 72px;

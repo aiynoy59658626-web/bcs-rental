@@ -2242,6 +2242,10 @@ function Admin({ lang, setLang, go, user, onSignOut }) {
             </button>
           ))}
         </nav>
+        <button className="admin-home-btn" onClick={() => go("home")}>
+          <ArrowLeft />
+          {lang === "th" ? "กลับหน้าหลัก" : "Back to website"}
+        </button>
         <button onClick={onSignOut} title={user?.email}>
           <LogOut />
           {lang === "th" ? "ออกจากระบบ" : "Sign out"}
